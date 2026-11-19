@@ -6973,6 +6973,9 @@ importers:
       '@deepseek-ai/dsh-experimental-turn-continuation':
         specifier: workspace:^
         version: link:../turn-continuation
+      '@deepseek-ai/dsh-fs-local':
+        specifier: workspace:^
+        version: link:../../fs/fs-local
       '@deepseek-ai/dsh-headless':
         specifier: workspace:^
         version: link:../../bundle/headless
