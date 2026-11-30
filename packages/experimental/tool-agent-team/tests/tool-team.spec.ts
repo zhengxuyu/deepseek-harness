@@ -22,6 +22,7 @@ import { serialize } from '@deepseek-ai/dsh-llm-deepseek/src/serialize.ts'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import TeamService from '../../agent-team/src/index.ts'
+import { TeamTaskBoard } from '../../agent-team/src/task-board.ts'
 import * as toolTeam from '../src/index.ts'
 
 function serializeRequest(request: GenerateOptions) {
@@ -154,12 +155,16 @@ describe('dsh-tool-team', () => {
       prompt: [{ type: 'text', text: 'delegated' }], parent: lead, signal: controller.signal,
     })
     await vi.waitFor(() => { expect(ctx.agentTeams.listTasks(lead)).toHaveLength(1) })
+    const marked = vi.spyOn(TeamTaskBoard.prototype, 'markLost')
     controller.abort()
     await run.result
     await run.dispose()
-    await vi.waitFor(() => {
-      expect(ctx.agentTeams.listTasks(lead)[0]).toMatchObject({ status: 'lost', lostCause: 'owner-failed', ownerStop: 'aborted' })
-    })
+    // The board shows the task lost before the mark is committed, and the commit wakes
+    // waiters; wait for the mark itself so that wake does not land inside the wait below.
+    await vi.waitFor(() => { expect(marked).toHaveBeenCalledOnce() })
+    await marked.mock.results[0]?.value
+    marked.mockRestore()
+    expect(ctx.agentTeams.listTasks(lead)[0]).toMatchObject({ status: 'lost', lostCause: 'owner-failed', ownerStop: 'aborted' })
 
     // With the hanger still running the wait is real; a new task wakes it, and
     // the rows it compares carry the earlier outcomes.
