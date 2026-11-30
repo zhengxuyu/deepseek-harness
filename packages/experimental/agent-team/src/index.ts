@@ -1,5 +1,6 @@
 /** Agent Teams service façade over roster, mailbox, task, and runtime lifecycle owners. */
 
+import { isAbsolute } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -55,6 +56,7 @@ const DEFAULT_MAX_MEMBERS = 16
 const DEFAULT_MAX_TASKS = 256
 const DEFAULT_MAX_PENDING_MESSAGES = 64
 const DEFAULT_MAX_MESSAGE_BYTES = 65_536
+const DEFAULT_MAX_OUTPUT_BYTES = 268_435_456
 const DEFAULT_DISPOSAL_TIMEOUT_MS = 5_000
 
 /** One delegated run below a Lead, keyed by its lifecycle run id: a member's turn or a tracked plain run. */
@@ -76,6 +78,11 @@ function positiveLimit(name: string, value: number): number {
   return value
 }
 
+function absoluteDirectory(name: string, value: string): string {
+  if (!isAbsolute(value)) throw new TeamError(`${name} must be an absolute path`, 'TEAM_INVALID_CONFIG')
+  return value
+}
+
 /** Agent Teams service backed by the exact live Lead Session log. */
 export class TeamService extends TypertRemoteService {
   static inject = ['agents', 'sessions', 'sessionPersistence', 'sessionProjections', 'subagents']
@@ -88,6 +95,7 @@ export class TeamService extends TypertRemoteService {
     disposalTimeoutMs: z.number().step(1).min(1).default(DEFAULT_DISPOSAL_TIMEOUT_MS),
     trackSubagentRuns: z.boolean().default(false),
     artifactRoot: z.string(),
+    maxOutputBytes: z.number().step(1).min(1).default(DEFAULT_MAX_OUTPUT_BYTES),
   })
 
   /** Validated deployment limits used by every Team operation. */
@@ -117,7 +125,8 @@ export class TeamService extends TypertRemoteService {
         config.disposalTimeoutMs ?? DEFAULT_DISPOSAL_TIMEOUT_MS,
       ),
       trackSubagentRuns: config.trackSubagentRuns ?? false,
-      ...config.artifactRoot === undefined ? {} : { artifactRoot: config.artifactRoot },
+      maxOutputBytes: positiveLimit('maxOutputBytes', config.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES),
+      ...config.artifactRoot === undefined ? {} : { artifactRoot: absoluteDirectory('artifactRoot', config.artifactRoot) },
     }
 
     this.activity = new TeamActivity()
@@ -135,6 +144,7 @@ export class TeamService extends TypertRemoteService {
     this.tasks = new TeamTaskBoard(this.journal, this.config.maxTasks, {
       fs: () => ctx.get('fs'),
       artifactRoot: this.config.artifactRoot,
+      maxOutputBytes: this.config.maxOutputBytes,
     })
 
     ctx.on('session/event', (session, event) => {
@@ -251,12 +261,17 @@ export class TeamService extends TypertRemoteService {
     // send is not awaited: delivery to a running member waits for its next
     // step boundary, and the assignment itself is already committed.
     if (request.action === 'reassign' && view.brief !== undefined && view.ownerName !== undefined && view.ownerName !== 'lead') {
-      void this.mailbox.send(membership.root, {
-        target: view.ownerName,
-        content: [{ type: 'text', text: `You were assigned ${view.id} by the Lead.\n\n${view.brief}` }],
-        signal: this.lifecycle.signal,
+      const target = view.ownerName
+      const mail = async (text: string): Promise<void> => {
+        await this.mailbox.send(membership.root, { target, content: [{ type: 'text', text }], signal: this.lifecycle.signal })
+      }
+      const assigned = `You were assigned ${view.id} by the Lead.`
+      void mail(`${assigned}\n\n${view.brief}`).catch(async (error: unknown) => {
+        // A brief over the message limit still has to start the assignee, which then reads the task itself.
+        if (!(error instanceof TeamError) || error.code !== 'TEAM_MESSAGE_TOO_LARGE') throw error
+        await mail(`${assigned} Its brief is too large to mail; read the task with team_task_get.`)
       }).catch((error: unknown) => {
-        this.ctx.logger.warn(`Agent Teams could not mail the brief of ${view.id} to "${view.ownerName}": ${errorMessage(error)}`)
+        this.ctx.logger.warn(`Agent Teams could not mail the brief of ${view.id} to "${target}": ${errorMessage(error)}`)
       })
     }
     return view

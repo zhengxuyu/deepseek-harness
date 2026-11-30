@@ -150,10 +150,19 @@ export interface TeamTaskBoardHost {
   readonly fs: () => FileSystem | undefined
   /** Where completed outputs are retained, or undefined for hashing only. */
   readonly artifactRoot: string | undefined
+  /** Largest declared output the completion check reads. */
+  readonly maxOutputBytes: number
 }
 
 /** Owns Team task limits, authorization, transitions, and derived views. */
 export class TeamTaskBoard {
+  /**
+   * Tasks whose outputs the harness declared through {@link trackRun} in this
+   * process. A member may neither edit those outputs nor delete the task: the
+   * deployment that started the run decides what it must produce.
+   */
+  private readonly harnessOutputs = new Set<TeamTaskId>()
+
   /**
    * @param journal - authoritative Lead-log transaction owner.
    * @param maxTasks - maximum non-deleted tasks retained by one Team.
@@ -191,7 +200,7 @@ export class TeamTaskBoard {
    * @returns the revision-one task view.
    */
   async trackRun(root: Agent, request: TrackedRunRequest): Promise<TeamTaskView> {
-    return this.record(root, request, () => {
+    const view = await this.record(root, request, () => {
       const outputs = this.outputs(request.outputs ?? [])
       return {
         status: 'in_progress',
@@ -201,6 +210,8 @@ export class TeamTaskBoard {
         ...outputs.length === 0 ? {} : { outputs },
       }
     })
+    if (view.outputs.length > 0) this.harnessOutputs.add(view.id)
+    return view
   }
 
   /**
@@ -357,6 +368,12 @@ export class TeamTaskBoard {
             && request.outputs === undefined) {
             throw new TeamError('task edit requires subject, description, write_scopes, or outputs', 'TEAM_INVALID_ARGUMENT')
           }
+          if (request.outputs !== undefined && this.harnessOutputs.has(current.id)) {
+            throw new TeamError(
+              `the outputs of team task "${current.id}" were declared by the harness and cannot be edited`,
+              'TEAM_TASK_INVALID_TRANSITION',
+            )
+          }
           next = this.edited(current, request)
           break
         }
@@ -411,6 +428,12 @@ export class TeamTaskBoard {
         case 'delete': {
           authorizeOwner()
           this.assertEditable(current, 'deleted')
+          if (this.harnessOutputs.has(current.id)) {
+            throw new TeamError(
+              `team task "${current.id}" carries outputs the harness declared and cannot be deleted`,
+              'TEAM_TASK_INVALID_TRANSITION',
+            )
+          }
           const dependent = state.tasks.find(task =>
             task.status !== 'deleted' && task.id !== current.id && task.blockedBy.includes(current.id))
           if (dependent !== undefined) {
@@ -456,6 +479,7 @@ export class TeamTaskBoard {
       teamId: TeamId(root.id),
       completed: state.tasks.filter(candidate => candidate.status === 'completed' && candidate.id !== task.id),
       artifactRoot: this.host.artifactRoot,
+      maxOutputBytes: this.host.maxOutputBytes,
     })
   }
 
@@ -529,7 +553,12 @@ export class TeamTaskBoard {
     const seen = new Set<string>()
     const result: ArtifactContract[] = []
     for (const contract of values) {
-      const path = writeScope(contract.path)
+      let path: string
+      try {
+        path = writeScope(contract.path)
+      } catch (error: unknown) {
+        throw new TeamError(`invalid workspace-relative output path ${JSON.stringify(contract.path)}`, 'TEAM_INVALID_ARGUMENT', { cause: error })
+      }
       if (seen.has(path)) throw new TeamError(`duplicate output ${JSON.stringify(path)}`, 'TEAM_INVALID_ARGUMENT')
       seen.add(path)
       if (contract.schema !== undefined) {

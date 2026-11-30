@@ -7,7 +7,7 @@
 
 import { createHash } from 'node:crypto'
 import { access, mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import type { FileSystem, FsInfo, FsTarget } from '@deepseek-ai/dsh-fs'
 import { assertSupportedJsonSchema, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { errorMessage, TeamError } from './error.ts'
@@ -24,15 +24,15 @@ export interface OutputCheckContext {
   /** Completed tasks whose artifacts an output at the same path may supersede. */
   readonly completed: readonly TeamTaskSnapshot[]
   readonly artifactRoot: string | undefined
+  /** Largest output the check reads; a larger file is refused, and a backend that reports no size is read up to it. */
+  readonly maxOutputBytes: number
 }
-
-/** Bytes read at most for hashing an output whose size the backend does not report. */
-const HASH_READ_CAP = 256 * 1024 * 1024
 
 const PNG = [0x89, 0x50, 0x4e, 0x47]
 const JPEG = [0xff, 0xd8, 0xff]
 const GIF = [0x47, 0x49, 0x46, 0x38]
 const RIFF = [0x52, 0x49, 0x46, 0x46]
+const WEBP = [0x57, 0x45, 0x42, 0x50]
 const NPY = [0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59]
 
 function startsWith(bytes: Uint8Array, magic: readonly number[]): boolean {
@@ -87,8 +87,12 @@ async function checkOne(
   const info: FsInfo | undefined = await fs.stat(target)
   if (info === undefined) return { failure: `${contract.path}: declared, not produced` }
   if (info.type !== 'file') return { failure: `${contract.path}: is a ${info.type}, not a file` }
-  /* v8 ignore next -- the local backend always reports a regular file's size; the cap serves backends that do not. */
-  const bytes = await fs.readBytes(target, undefined, info.size ?? HASH_READ_CAP)
+  /* v8 ignore next -- the local backend always reports a regular file's size; the limit serves backends that do not. */
+  const size = info.size ?? context.maxOutputBytes
+  if (size > context.maxOutputBytes) {
+    return { failure: `${contract.path}: is ${size} bytes, over the ${context.maxOutputBytes}-byte limit of the output check` }
+  }
+  const bytes = await fs.readBytes(target, undefined, size)
   if (bytes.length === 0) return { failure: `${contract.path}: is empty` }
   const text = (): string => new TextDecoder('utf-8', { fatal: false }).decode(bytes)
   switch (contract.kind) {
@@ -117,18 +121,21 @@ async function checkOne(
       if (!startsWith(bytes, NPY)) return { failure: `${contract.path}: is not a NumPy .npy file` }
       break
     case 'image':
-      if (!(startsWith(bytes, PNG) || startsWith(bytes, JPEG) || startsWith(bytes, GIF) || startsWith(bytes, RIFF))) {
+      if (!(startsWith(bytes, PNG) || startsWith(bytes, JPEG) || startsWith(bytes, GIF)
+        || (startsWith(bytes, RIFF) && startsWith(bytes.subarray(8), WEBP)))) {
         return { failure: `${contract.path}: is not a PNG, JPEG, GIF, or WebP image` }
       }
       break
     case 'python': {
+      // Python resolves a script's imports against the script's own directory, not the workspace root.
+      const dir = posix.dirname(contract.path)
       const local: string[] = []
       for (const name of pythonImports(text())) {
         if (name === '.') {
           local.push('a relative import')
           continue
         }
-        for (const candidate of [`${name}.py`, `${name}/__init__.py`]) {
+        for (const candidate of [posix.join(dir, `${name}.py`), posix.join(dir, name, '__init__.py')]) {
           const moduleTarget = await fs.resolve(candidate, cwd === undefined ? {} : { cwd })
           if ((await fs.stat(moduleTarget)) !== undefined) {
             local.push(name)
@@ -165,7 +172,8 @@ async function checkOne(
 
 /**
  * Keep this version under the artifact root and return the retained path of
- * the superseded task's version when both retention and that copy exist.
+ * the superseded task's version, relative to that root, when both retention
+ * and that copy exist.
  */
 async function retain(
   context: OutputCheckContext,
@@ -174,13 +182,13 @@ async function retain(
   supersededTask: TeamTaskId | undefined,
 ): Promise<string | undefined> {
   if (context.artifactRoot === undefined) return undefined
-  const teamDir = join(context.artifactRoot, safeSegment(context.teamId))
-  const current = join(teamDir, safeSegment(context.task.id), path)
+  const team = safeSegment(context.teamId)
+  const current = join(context.artifactRoot, team, safeSegment(context.task.id), path)
   await mkdir(join(current, '..'), { recursive: true })
   await writeFile(current, bytes)
   if (supersededTask === undefined) return undefined
-  const previous = join(teamDir, safeSegment(supersededTask), path)
-  return (await exists(previous)) ? previous : undefined
+  const previous = posix.join(team, safeSegment(supersededTask), path)
+  return (await exists(join(context.artifactRoot, previous))) ? previous : undefined
 }
 
 /**

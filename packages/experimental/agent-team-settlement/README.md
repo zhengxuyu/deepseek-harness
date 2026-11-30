@@ -50,7 +50,7 @@ Choose it for unattended runs, such as benchmarks, where the root may end its tu
 | `deadlineMs` | required, 1 through 2147483647 | Milliseconds from the start of the run before the root's turn is cancelled, every running teammate is interrupted, and every task still in progress is marked lost. |
 | `stallMs` | required, 10000 through 3600000 | Milliseconds without any Team change, while no task owner is running, before the remaining tasks are marked lost. |
 | `stopGraceMs` | required, 1 through 2147483647 | Milliseconds to wait, after the deadline stopped the root and the teammates, for their turns to end before the run is reported without them. |
-| `outputs` | `[]` | Files the run's task must produce, each `{ path, kind, schema?, optional? }` as on any Team task. When any is declared, only the root completes the run's task, through `team_task_update`, which checks them on disk. |
+| `outputs` | `[]` | Files the run's task must produce, each `{ path, kind, schema?, optional? }` as on any Team task. When any is declared, only the root completes the run's task, through `team_task_update`, which checks them on disk; the board refuses to edit these outputs or delete the task. |
 
 `trackSubagentRuns` on `agent-team` is off by default; setting it makes plain `subagent` delegations appear on the board, and without it only tasks members hold are followed. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-experimental-agent-team-settlement) is the exhaustive source for every accepted field.
 

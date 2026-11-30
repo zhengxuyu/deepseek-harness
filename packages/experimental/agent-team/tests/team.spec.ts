@@ -2644,7 +2644,7 @@ describe('Artifact contracts', () => {
     expect(bare).not.toHaveProperty('edgeInstructions')
     expect(bare.outputs).toEqual([])
     for (const [outputs, code] of [
-      [[{ path: '../escape.txt', kind: 'file' }], 'TEAM_INVALID_WRITE_SCOPE'],
+      [[{ path: '../escape.txt', kind: 'file' }], 'TEAM_INVALID_ARGUMENT'],
       [[{ path: 'a.txt', kind: 'file' }, { path: './a.txt', kind: 'file' }], 'TEAM_INVALID_ARGUMENT'],
       [[{ path: 'a.csv', kind: 'csv', schema: { type: 'object' } }], 'TEAM_INVALID_ARGUMENT'],
       [[{ path: 'a.json', kind: 'json', schema: { type: 'nonsense' } }], 'TEAM_INVALID_ARGUMENT'],
@@ -2688,6 +2688,58 @@ describe('Artifact contracts', () => {
     expect(await ctx.agentTeams.markCompleted(lead, begun.id, lead.id)).toMatchObject({
       status: 'completed', artifacts: [{ path: 'report.txt', bytes: 4 }],
     })
+  })
+
+  it('keeps the outputs the harness declared: the Lead can neither edit them nor delete the task', async () => {
+    const { ctx, lead } = await setup([], {}, workspace())
+    const begun = await ctx.agentTeams.beginTask(lead, {
+      subject: 'the request', description: 'what the run was asked', outputs: [{ path: 'report.txt', kind: 'file' }],
+    })
+    const released = await ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: begun.revision, action: 'release' })
+    for (const request of [{ action: 'edit', outputs: [] }, { action: 'delete' }] as const) {
+      await expect(ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: released.revision, ...request }))
+        .rejects.toMatchObject({ code: 'TEAM_TASK_INVALID_TRANSITION' })
+    }
+    const renamed = await ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: released.revision, action: 'edit', subject: 'renamed' })
+    expect(renamed).toMatchObject({ subject: 'renamed', outputs: [{ path: 'report.txt', kind: 'file' }] })
+  })
+
+  it('resolves a Python entry file\'s imports against its own directory', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'entry', description: 'entry', outputs: [{ path: 'src/entry.py', kind: 'python' }] })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    const complete = () => ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+    mkdirSync(join(dir, 'src'))
+    writeFileSync(join(dir, 'src/entry.py'), 'import helper\nimport rootonly\n')
+    writeFileSync(join(dir, 'src/helper.py'), 'X = 1\n')
+    // A module at the workspace root is not importable from a script in src/.
+    writeFileSync(join(dir, 'rootonly.py'), 'X = 1\n')
+    await expect(complete()).rejects.toThrow('src/entry.py: imports workspace modules (helper), so it does not run alone')
+    unlinkSync(join(dir, 'src/helper.py'))
+    expect((await complete()).status).toBe('completed')
+  })
+
+  it('refuses an output over the size limit and an image that only looks like a RIFF container', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], { maxOutputBytes: 16 }, dir)
+    const task = await ctx.agentTeams.createTask(lead, {
+      subject: 'deliver', description: 'deliver', outputs: [{ path: 'big.bin', kind: 'file' }, { path: 'pic.webp', kind: 'image' }],
+    })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    const complete = () => ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+    writeFileSync(join(dir, 'big.bin'), 'x'.repeat(17))
+    writeFileSync(join(dir, 'pic.webp'), 'RIFF\0\0\0\0WAVE')
+    await expect(complete()).rejects.toThrow(
+      'big.bin: is 17 bytes, over the 16-byte limit of the output check; pic.webp: is not a PNG, JPEG, GIF, or WebP image',
+    )
+    writeFileSync(join(dir, 'big.bin'), 'x'.repeat(16))
+    writeFileSync(join(dir, 'pic.webp'), 'RIFF\0\0\0\0WEBP')
+    expect((await complete()).artifacts).toMatchObject([{ path: 'big.bin', bytes: 16 }, { path: 'pic.webp', bytes: 12 }])
+  })
+
+  it('refuses a relative artifact root when the service loads', async () => {
+    await expect(setup([], { artifactRoot: 'retained' })).rejects.toMatchObject({ code: 'TEAM_INVALID_CONFIG' })
   })
 
   it('refuses completion until every declared output exists and passes its check, then records the artifacts', async () => {
@@ -2793,9 +2845,9 @@ describe('Artifact contracts', () => {
     expect(second.artifacts).toEqual([{
       ...record(two),
       supersedes: { task: same.id, sha256: sha(one) },
-      previousVersion: join(artifactRoot, 'lead', same.id, 'r.py'),
+      previousVersion: `lead/${same.id}/r.py`,
     }])
-    expect(readFileSync(second.artifacts![0]!.previousVersion!, 'utf8')).toBe(one)
+    expect(readFileSync(join(artifactRoot, second.artifacts![0]!.previousVersion!), 'utf8')).toBe(one)
     expect(readFileSync(join(dir, 'r.py'), 'utf8')).toBe(two)
 
     // A superseded version that was not retained is not named.
@@ -2886,6 +2938,31 @@ describe('Artifact contracts', () => {
     vi.spyOn(teamInternals(ctx).mailbox, 'send').mockRejectedValueOnce(new Error('mailbox closed'))
     const task = await ctx.agentTeams.createTask(lead, { subject: 'work', description: 'work' })
     await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'reassign', owner: 'mate' })
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not mail the brief')) })
+  })
+
+  it('mails a short notice in place of a brief over the message limit, and warns when that does not fit either', async () => {
+    const { ctx, lead } = await setup([
+      textResponse('mate initial'), textResponse('lead reads the settlement'),
+      textResponse('notice received'), textResponse('lead reads the settlement'),
+    ], { maxMessageBytes: 400 })
+    const started = await spawn(ctx, lead, 'mate')
+    await vi.waitFor(() => { expect(ctx.agentTeams.listMembers(lead)[1]?.lastStop).toBe('completed') })
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'work', description: 'long '.repeat(200) })
+    await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'reassign', owner: 'mate' })
+    await vi.waitFor(async () => {
+      const mail = (await storedEvents(ctx, started.member.id))
+        .filter((event): event is SessionEvent<'user/message'> => event.type === 'user/message' && event.data.source.kind === 'team-message')
+        .map(event => event.data.content.map(block => block.type === 'text' ? block.text : '').join(''))
+      expect(mail.some(text => text.includes(`You were assigned ${task.id} by the Lead. Its brief is too large to mail; read the task with team_task_get.`)))
+        .toBe(true)
+    }, { timeout: 5_000 })
+
+    const tiny = await setup([textResponse('mate initial')], { maxMessageBytes: 1 })
+    await spawn(tiny.ctx, tiny.lead, 'mate')
+    const warn = vi.spyOn(tiny.ctx.logger, 'warn').mockImplementation(() => {})
+    const other = await tiny.ctx.agentTeams.createTask(tiny.lead, { subject: 'work', description: 'work' })
+    await tiny.ctx.agentTeams.updateTask(tiny.lead, { taskId: other.id, expectedRevision: other.revision, action: 'reassign', owner: 'mate' })
     await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not mail the brief')) })
   })
 })

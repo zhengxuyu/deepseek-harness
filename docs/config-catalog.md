@@ -758,6 +758,11 @@ export interface Config {
    * means outputs are hashed but not retained.
    */
   readonly artifactRoot?: string
+  /**
+   * Largest declared output, in bytes, the completion check reads and hashes.
+   * A larger file fails its check, so the task cannot complete.
+   */
+  readonly maxOutputBytes?: number
 }
 ```
 

@@ -31568,7 +31568,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:482"
+        "packages/experimental/agent-team/src/types.ts:487"
       ]
     },
     {
@@ -83758,7 +83758,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:477"
+        "packages/experimental/agent-team/src/types.ts:482"
       ]
     },
     {
@@ -84853,7 +84853,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:478"
+        "packages/experimental/agent-team/src/types.ts:483"
       ]
     },
     {
@@ -86849,7 +86849,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:470"
+        "packages/experimental/agent-team/src/types.ts:475"
       ]
     },
     {
@@ -104663,7 +104663,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:480"
+        "packages/experimental/agent-team/src/types.ts:485"
       ]
     },
     {
@@ -105767,7 +105767,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:471"
+        "packages/experimental/agent-team/src/types.ts:476"
       ]
     },
     {

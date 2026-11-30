@@ -50,7 +50,7 @@ kind: "package-reference"
 | `deadlineMs` | 必填，1 到 2147483647 | 运行开始后经过多少毫秒，取消根 Agent 的回合、中断每个正在运行的队友，并把所有仍在进行中的任务标记为 lost。 |
 | `stallMs` | 必填，10000 到 3600000 | 在没有任务 owner 运行时，Team 多少毫秒没有任何变化后把剩余任务标记为 lost。 |
 | `stopGraceMs` | 必填，1 到 2147483647 | deadline 停下根 Agent 与队友之后，等待它们的回合结束的毫秒数；超过后不再等它们，直接报告。 |
-| `outputs` | `[]` | 运行的任务必须产出的文件，每项为 `{ path, kind, schema?, optional? }`，与任何 Team 任务相同。只要声明了任何一项，运行的任务就只能由根 Agent 通过 `team_task_update` 完成，该工具会在磁盘上检查这些产出。 |
+| `outputs` | `[]` | 运行的任务必须产出的文件，每项为 `{ path, kind, schema?, optional? }`，与任何 Team 任务相同。只要声明了任何一项，运行的任务就只能由根 Agent 通过 `team_task_update` 完成，该工具会在磁盘上检查这些产出；任务板拒绝编辑这些产出或删除该任务。 |
 
 `agent-team` 上的 `trackSubagentRuns` 默认关闭；设置后普通的 `subagent` 委派会出现在任务板上，没有它时只跟踪成员持有的任务。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-experimental-agent-team-settlement)是所有可接受字段的完整来源。
 

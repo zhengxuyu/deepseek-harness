@@ -150,9 +150,9 @@ export interface ArtifactContract {
   readonly path: string
   /**
    * `file` must exist and be non-empty; `json` must parse and, with `schema`,
-   * validate; `csv` needs a header line; `npy` and `image` must carry their
-   * format's magic bytes; `python` must parse as an entry file that imports no
-   * module defined in the workspace, so it runs alone.
+   * validate; `csv` needs a header line and at least one row; `npy` and
+   * `image` must carry their format's magic bytes; `python` must have no
+   * import line naming a module defined beside it, so it runs alone.
    */
   readonly kind: ArtifactKind
   /** JSON Schema (the subset `@deepseek-ai/dsh-tools` enforces) a `json` output must satisfy. */
@@ -168,7 +168,7 @@ export interface TaskArtifact {
   readonly sha256: string
   /** The earlier completed task whose artifact at this path this one replaced, when the content differs. */
   readonly supersedes?: { readonly task: TeamTaskId; readonly sha256: string }
-  /** Harness-local path of the retained previous version, when `artifactRoot` retained it. */
+  /** Path of the retained previous version relative to `artifactRoot`, when that copy exists. */
   readonly previousVersion?: string
 }
 
@@ -384,6 +384,11 @@ export interface Config {
    * means outputs are hashed but not retained.
    */
   readonly artifactRoot?: string
+  /**
+   * Largest declared output, in bytes, the completion check reads and hashes.
+   * A larger file fails its check, so the task cannot complete.
+   */
+  readonly maxOutputBytes?: number
 }
 
 /** Input for creating one durable teammate. */
