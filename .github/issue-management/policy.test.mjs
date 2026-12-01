@@ -198,27 +198,20 @@ test('keeps Bug Issues limited to the problem report', () => {
   )
 })
 
-test('keeps Task Issues limited to summary and deliverables', () => {
+test('gives Task Issues the seven sections of a Multi-Trajectory RL task', () => {
   const source = readFileSync(new URL('../ISSUE_TEMPLATE/task.md', import.meta.url), 'utf8')
   assert.deepEqual(
     [...source.matchAll(/^## .+$/gm)].map(([heading]) => heading),
-    ['## Summary', '## Deliverables'],
+    ['## TL;DR', '## Why', '## Done means', '## Scope', '## Action List', '## Not in this issue', '## Open points'],
   )
 })
 
-test('structures the pull request template around motivation, changes, and testing', () => {
+test('gives the pull request template the same seven sections as a Task Issue', () => {
   const source = readFileSync(new URL('../pull_request_template.md', import.meta.url), 'utf8')
-  for (const heading of ['## Motivation', '## Changes', '## Testing']) {
-    assert.match(source, new RegExp(`^${heading.replaceAll('#', '\\#')}$`, 'm'))
-  }
-  assert.doesNotMatch(source, /^### /m)
-  assert.match(
-    source,
-    /<!-- 高层次说明命令[^\n]+ -->\n<!-- 高层次说明用户[^\n]+ -->/,
+  assert.deepEqual(
+    [...source.matchAll(/^## .+$/gm)].map(([heading]) => heading),
+    ['## TL;DR', '## Why', '## Done means', '## Scope', '## Action List', '## Not in this pull request', '## Open points'],
   )
-  assert.match(source, /- <!-- [^\n]+ -->\n\n  <details>\n  <summary>Proof<\/summary>/)
-  assert.equal(source.match(/<details>/g)?.length, 1)
-  assert.equal(source.match(/<\/details>/g)?.length, 1)
 })
 
 test('ignores Issue title, body presentation, and assignee ownership', () => {
