@@ -14,17 +14,23 @@ loads dsh.env and hands over to `harness_automation.py run`, which:
    Teams when the delegation asks for it;
 4. runs `dsh --profile headless` with one message that says where the task is,
    under `timeout --signal=INT` at what is left of the time limit;
-5. when dsh exits with neither completion nor timeout, resumes the Lead's
-   session (`--session-id`) after a pause, until the time limit, unless the
-   error is one a retry cannot fix (`PERMANENT_CODES`);
+5. when dsh was ended by a transient failure (`restartable`: an error code the
+   route itself retries, a kill by a signal such as the kernel's OOM killer, or
+   an uncaught exception in Node), resumes the Lead's session (`--session-id`)
+   after a pause, until the time limit. Every other exit ends the run with what
+   happened: a turn that ended without completing, a configuration the model
+   or dsh rejects, or a stop someone asked for (SIGINT, SIGTERM);
 6. writes /home/logs/dsh-run.json, which is what the solver polls for.
 
 Two layers keep an inference-service failure from ending the run. The provider
 route retries a failed model request for about 4.5 hours (`RETRY_POLICY`,
 unless the route spec sets its own `retryPolicy`); that covers outages without
-losing the teammates' work in progress. If dsh still exits, step 5 restarts it
-on the same Lead session: the Lead keeps its conversation and the repository,
-and is told that its teammates stopped. The time spent waiting counts against
+losing the teammates' work in progress. If dsh still exits on such a failure, or
+crashes, step 5 restarts it on the same Lead session: the Lead keeps its
+conversation and the repository, and is told that its teammates stopped. A run
+is not restarted because its last turn did not complete: headless exits 1 for a
+turn cut off at the output limit, for unsettled Team tasks and for an
+interrupted turn, and none of those is a failure a restart would fix. The time spent waiting counts against
 the time limit.
 
 Every file the run used is copied to /home/logs: full_instructions.txt,
@@ -49,9 +55,15 @@ so a model declared for one benchmark behaves identically in the other:
 - `agent-team` mounts dsh's experimental Agent Teams, withholds the plain
   subagent tools so the model has one delegation surface, and retains
   teammates' completed outputs beside the session traces. With
-  `DSH_SETTLEMENT` (JSON: deadlineMs, stallMs, optional leadTurnHolds) it also
-  mounts `agent-team-settlement`, which keeps the headless run alive while
-  tasks or teammates are unfinished and can hold the Lead's final answer.
+  `DSH_SETTLEMENT` (JSON, the plugin's own config: on master deadlineMs,
+  stallMs and stopGraceMs, all required; an older build's fields differ, so
+  write the file for the commit in the image) it also mounts
+  `agent-team-settlement`, which keeps the headless run alive while tasks or
+  teammates are unfinished. The rows are written here, not taken from the
+  `agent-team-profile` bundle: that bundle also mounts the Web roster, does not
+  exist at the commit MLE-Bench and ASI-Bench pin, and this layer is
+  kept the same as ASI-Bench's so results compare. A row whose plugin does not
+  load is caught at start (`NOT_ACTIVATED`).
 
 One deliberate difference from ASI-Bench and MLE-Bench: the network tool stays
 on. PaperBench's instructions allow browsing (only `blacklist.txt` is off
@@ -70,6 +82,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -104,18 +117,32 @@ RETRY_POLICY = {
     "retryableCodes": ["EMPTY_RESPONSE", "RATE_LIMIT", "SERVER", "TIMEOUT", "TRANSPORT", "PI_AI_ERROR"],
     "backoff": {"initialDelayMs": 2000, "maxDelayMs": 300000},
 }
-# After an exit that is neither completion nor timeout, the pause before the
-# next attempt (the last value repeats) and the most attempts in one run. No
-# attempt starts with less than MIN_ATTEMPT_SECS of the time limit left.
+# After an exit a restart can fix, the pause before the next attempt (the last
+# value repeats) and the most attempts in one run. No attempt starts with less
+# than MIN_ATTEMPT_SECS of the time limit left.
 RESTART_DELAYS_SECS = (30, 60, 120, 300, 600)
 MAX_ATTEMPTS = 50
 MIN_ATTEMPT_SECS = 300
 # dsh error codes (the `dsh: CODE: message` line it prints last on stderr) that
-# a restart cannot fix: the key, the account, the configuration, or a request
-# the provider rejects as such.
-PERMANENT_CODES = frozenset({
-    "AUTH", "QUOTA", "MISSING_CREDENTIAL", "INVALID_CONFIG", "INVALID_REQUEST", "CONTEXT_WINDOW_EXCEEDED",
-})
+# name a transient failure: the ones the route retries. Any other code is the
+# key, the account, the configuration or a request the provider rejects, and
+# fails the same way on every attempt (UNSUPPORTED_REASONING_EFFORT restarted
+# 31 times until the time limit when this was a list of codes not to retry).
+RETRYABLE_CODES = frozenset(RETRY_POLICY["retryableCodes"])
+# `timeout` reports a child a signal killed as 128 + the signal. SIGINT and
+# SIGTERM are someone stopping the run (`pkill -INT -f "dsh --profile"`); the
+# others are crashes, SIGKILL being what the kernel's OOM killer sends.
+STOP_EXITS = {130: "SIGINT", 143: "SIGTERM"}
+CRASH_EXITS = {134: "SIGABRT", 135: "SIGBUS", 136: "SIGFPE", 137: "SIGKILL", 139: "SIGSEGV"}
+# Node ends an uncaught exception with its version on a line of its own
+# (DEFECTS.md D14 was one: an unhandled socket error, exit 1, no dsh code).
+NODE_CRASH = re.compile(r"^Node\.js v\d+", re.MULTILINE)
+# dsh starts anyway when a plugin of the patch layer cannot be loaded, with a
+# warning and the entries under it. A run without a row it was configured with
+# (settlement, say) is not the run that was asked for, so it is stopped. The
+# warning comes at start; stderr is watched for it this long into each attempt.
+NOT_ACTIVATED = re.compile(r"^dsh: warning: \d+ entr(?:y|ies) did not activate\n(?:.*\n){0,10}", re.MULTILINE)
+ACTIVATION_SECS = 120
 
 
 @dataclass(frozen=True)
@@ -409,13 +436,71 @@ def resume_text(remaining_secs: int) -> str:
     )
 
 
-def last_error_code(stderr_path: Path, offset: int) -> str | None:
-    """The CODE in the last `dsh: CODE: ...` line dsh wrote to stderr after `offset`."""
+def stderr_since(stderr_path: Path, offset: int) -> str:
     with open(stderr_path, "rb") as f:
         f.seek(offset)
-        text = f.read().decode("utf-8", errors="replace")
+        return f.read().decode("utf-8", errors="replace")
+
+
+def last_error_code(text: str) -> str | None:
+    """The CODE in the last `dsh: CODE: ...` line of dsh's stderr `text`."""
     codes = re.findall(r"^dsh: ([A-Z][A-Z_]+):", text, flags=re.MULTILINE)
     return codes[-1] if codes else None
+
+
+def not_activated(text: str) -> str | None:
+    """dsh's warning that entries of the patch layer did not load, with the entries, or None."""
+    found = NOT_ACTIVATED.search(text)
+    return " | ".join(found.group(0).split("\n")).strip(" |") if found else None
+
+
+def restartable(code: int, text: str) -> str | None:
+    """Why an attempt that ended with exit `code` and stderr `text` is worth another, or None.
+
+    headless exits 1 both when dsh failed and when the last turn merely did not
+    complete, so the exit code alone says nothing; only a named transient
+    failure or a crash is restarted.
+    """
+    error = last_error_code(text)
+    if error in RETRYABLE_CODES:
+        return error
+    if code in CRASH_EXITS:
+        return f"killed by {CRASH_EXITS[code]}"
+    if NODE_CRASH.search(text):
+        return "uncaught exception in Node"
+    return None
+
+
+def ending(code: int, text: str) -> str:
+    """What to record for an attempt that is not restarted: the code dsh named, or its last `dsh:` line."""
+    error = last_error_code(text)
+    if error:
+        return error
+    lines = [line for line in text.splitlines() if line.startswith("dsh: ") and "warning" not in line]
+    return lines[-1][len("dsh: "):] if lines else f"dsh exited {code} without a completed turn"
+
+
+def run_attempt(args: list[str], remaining: int, out, err, stderr_path: Path, offset: int) -> tuple[int, str | None]:
+    """One `dsh --profile headless` under `timeout`; its exit code, and the entries that did not activate, if any.
+
+    When dsh reports entries that did not activate it is stopped with SIGINT
+    (it flushes its session), as it would be at the time limit.
+    """
+    proc = subprocess.Popen(
+        ["timeout", "--signal=INT", f"--kill-after={KILL_AFTER_SECS}", str(remaining),
+         "dsh", "--profile", "headless", *args],
+        cwd="/home", stdout=out, stderr=err, env=dsh_env(),
+    )
+    started, missing = time.time(), None
+    while True:
+        try:
+            return proc.wait(timeout=2), missing
+        except subprocess.TimeoutExpired:
+            pass
+        if missing is None and time.time() - started <= ACTIVATION_SECS:
+            missing = not_activated(stderr_since(stderr_path, offset))
+            if missing:
+                proc.send_signal(signal.SIGINT)
 
 
 def run() -> int:
@@ -442,7 +527,7 @@ def run() -> int:
     start = time.time()
     deadline = start + cfg.time_limit
     attempts: list[dict] = []
-    status, code = "failed", 1
+    status, code, problem = "failed", 1, None
     while True:
         remaining = int(deadline - time.time())
         session = lead_session_id() if attempts else None
@@ -453,32 +538,37 @@ def run() -> int:
                 f"resuming {session}" if session else "new session") + f", {remaining}s left ===\n"
             out.write(note.encode()); err.write(note.encode()); out.flush(); err.flush()
             attempt_start = time.time()
-            code = subprocess.run(
-                ["timeout", "--signal=INT", f"--kill-after={KILL_AFTER_SECS}", str(remaining),
-                 "dsh", "--profile", "headless", *args],
-                cwd="/home", stdout=out, stderr=err, env=dsh_env(),
-            ).returncode
+            code, missing = run_attempt(args, remaining, out, err, stderr_path, offset)
+        text = stderr_since(stderr_path, offset)
+        missing = missing or not_activated(text)
         # 124 is timeout's own; 137 is its KILL after the grace period, but also
         # what any SIGKILL of dsh (the kernel's OOM killer) leaves. Only the
         # clock tells the time limit from a crash.
         timed_out = code in (124, 137) and time.time() - attempt_start >= remaining - 5
-        error = None if code == 0 or timed_out else last_error_code(stderr_path, offset)
-        attempts.append({"exit_code": code, "elapsed_seconds": int(time.time() - attempt_start),
-                         "resumed_session": session, "error": error})
-        print(f"harness_automation: attempt {len(attempts)} exit={code} error={error}")
-        if code == 0:
+        retry = None if code == 0 or timed_out or missing or code in STOP_EXITS else restartable(code, text)
+        if missing:
+            status, problem = "failed", f"setup: {missing}"
+        elif timed_out:
+            status = "timeout"
+        elif code == 0:
             status = "completed"
-            break
-        if timed_out:
-            status = "timeout"
-            break
-        if error in PERMANENT_CODES or len(attempts) >= MAX_ATTEMPTS:
-            status = "failed"
-            break
-        pause = RESTART_DELAYS_SECS[min(len(attempts), len(RESTART_DELAYS_SECS)) - 1]
-        if deadline - time.time() - pause < MIN_ATTEMPT_SECS:
-            # The time limit runs out before another attempt could do useful work.
-            status = "timeout"
+        elif code in STOP_EXITS:
+            status, problem = "stopped", f"stopped by {STOP_EXITS[code]}"
+        elif retry is None:
+            status, problem = "failed", ending(code, text)
+        else:
+            # Not the time limit: the attempts failed, and the record says on what.
+            pause = RESTART_DELAYS_SECS[min(len(attempts) + 1, len(RESTART_DELAYS_SECS)) - 1]
+            if len(attempts) + 1 >= MAX_ATTEMPTS:
+                status, problem = "failed", f"{retry}; gave up after {MAX_ATTEMPTS} attempts"
+            elif deadline - time.time() - pause < MIN_ATTEMPT_SECS:
+                status, problem = "failed", f"{retry}; too little of the time limit left for another attempt"
+            else:
+                status = "restart"
+        attempts.append({"exit_code": code, "elapsed_seconds": int(time.time() - attempt_start),
+                         "resumed_session": session, "error": problem or retry})
+        print(f"harness_automation: attempt {len(attempts)} exit={code} {status} {problem or retry or ''}".rstrip())
+        if status != "restart":
             break
         time.sleep(pause)
 
@@ -486,6 +576,7 @@ def run() -> int:
     record = {
         "status": status,
         "exit_code": code,
+        **({"error": problem} if problem else {}),
         "elapsed_seconds": elapsed,
         "time_limit_seconds": cfg.time_limit,
         "reproduce_sh": (SUBMISSION_DIR / "reproduce.sh").is_file(),

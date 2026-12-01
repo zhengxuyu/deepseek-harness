@@ -37,7 +37,7 @@ id 定向 patch 会整体替换该行的 `config` 而非深度合并，因此覆
 
 ## `dsh-container/`
 
-一个装好 `dsh` 及其依赖的容器镜像，以及在其中运行一个 headless 任务的脚本。这四个文件在 mllm-benchs 的 `PaperBench/project/paperbench/paperbench/solvers/dsh/` 下也有一份，PaperBench 的 solver 会把 `run_dsh.sh` 和 `harness_automation.py` 上传进每篇论文的容器；两份须保持一致。
+一个装好 `dsh` 及其依赖的容器镜像，以及在其中运行一个 headless 任务的脚本。这四个文件在 mllm-benchs 的 `PaperBench/project/paperbench/paperbench/solvers/dsh/` 下也有一份，PaperBench 的 solver 会把 `run_dsh.sh` 和 `harness_automation.py` 上传进每篇论文的容器；两份共用这些文件里通用的部分。mllm-benchs 那一份另外加了只有 PaperBench 需要的内容（黑名单拦截、接着之前的运行继续），所以两份并不逐字节相同，目前也没有任何检查把它们互相比对：通用部分的修改先在这里做，再手工带过去。
 
 | 文件 | 作用 |
 |---|---|

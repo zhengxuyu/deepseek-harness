@@ -15,6 +15,10 @@ Options of `run`:
     --out-root DIR    one output directory per task under it   (default ~/data/bench20-runs)
     --time-limit H    hours; default the task's [agent] timeout_sec
     --mem-limit M     docker notation; default the task's [environment] memory_mb
+    --cpus N          CPUs per container; default the task's [environment] cpus
+    --parallel N      tasks running at once (default 1). With more tasks than that, the command stays
+                      until the last one has started, so run it under nohup or tmux: a task starts
+                      when a container of this command ends
     --foreground      wait for the run (one task only); default is launch.sh --detach
     --cache DIR       where tasks are downloaded        (default ~/data/bench20-harbor)
     --revision REV    dataset revision                  (default main, resolved to its commit)
@@ -128,6 +132,14 @@ def cmd_list(args) -> None:
               f"{toml['environment']['cpus']:2d} cpus  {toml['task']['description']}")
 
 
+def running(names: list[str]) -> list[str]:
+    """Those of the containers `names` that are still running."""
+    if not names:
+        return []
+    alive = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True, check=True)
+    return sorted(set(names) & set(alive.stdout.split()))
+
+
 def cmd_run(args, launch_args: list[str]) -> None:
     info = dataset_info(args.revision)
     tasks = task_names(info) if args.tasks == ["all"] else args.tasks
@@ -136,31 +148,40 @@ def cmd_run(args, launch_args: list[str]) -> None:
         sys.exit(f"bench20: no such task: {', '.join(sorted(unknown))}; see `bench20.py list`")
     if args.foreground and len(tasks) > 1:
         sys.exit("bench20: --foreground runs one task")
+    if args.parallel < 1:
+        sys.exit("bench20: --parallel must be at least 1")
     cache, out_root = Path(args.cache).expanduser(), Path(args.out_root).expanduser()
     model_tag = re.sub(r"[^A-Za-z0-9_.-]+", "-", args.model.split("/")[-1])
     stamp = time.strftime("%m%d-%H%M")
+    started: list[str] = []
     for task in tasks:
+        # Every task at once is more than a host holds: the dataset's memory_mb add up to hundreds
+        # of GB, and a container the kernel kills for memory is restarted by harness_automation.py.
+        while len(running(started)) >= args.parallel:
+            time.sleep(30)
         print(f"{task}: fetching from {REPO} @ {info['sha'][:12]}", flush=True)
         root = fetch(info, task, cache)
         toml = tomllib.loads((root / "task.toml").read_text())
         hours = args.time_limit if args.time_limit is not None else toml["agent"]["timeout_sec"] / 3600
         mem = args.mem_limit or f"{toml['environment']['memory_mb'] // 1024}g"
+        cpus = args.cpus if args.cpus is not None else toml["environment"]["cpus"]
         out = out_root / f"{task}-{model_tag}-{stamp}"
         out.mkdir(parents=True, exist_ok=False)
         (out / "task.md").write_text(task_text(root), encoding="utf-8")
         (out / "bench20.json").write_text(json.dumps({
             "dataset": REPO, "commit": info["sha"], "task": task, "task_name": toml["task"]["name"],
-            "model": args.model, "image": args.image, "time_limit_hours": hours, "mem_limit": mem,
+            "model": args.model, "image": args.image, "time_limit_hours": hours, "mem_limit": mem, "cpus": cpus,
             "path_map": PATH_MAP, "launch_args": launch_args,
         }, indent=2) + "\n")
         cmd = ["bash", str(HERE / "launch.sh"), str(out), "--task", str(out / "task.md"), "--paper", str(root / "materials"),
                "--image", args.image, "--model", args.model, "--time-limit", f"{hours:g}", "--mem-limit", mem,
-               "--name", f"dsh-{out.name}"]
+               "--cpus", f"{cpus:g}", "--name", f"dsh-{out.name}"]
         if not args.foreground:
             cmd.append("--detach")
         code = subprocess.run(cmd + launch_args).returncode
         if code != 0:
             sys.exit(f"bench20: launch.sh exited {code} for {task}")
+        started.append(f"dsh-{out.name}")
 
 
 def main() -> None:
@@ -178,6 +199,8 @@ def main() -> None:
     pr.add_argument("--out-root", default="~/data/bench20-runs")
     pr.add_argument("--time-limit", type=float)
     pr.add_argument("--mem-limit")
+    pr.add_argument("--cpus", type=float)
+    pr.add_argument("--parallel", type=int, default=1)
     pr.add_argument("--foreground", action="store_true")
     pr.add_argument("--cache", default="~/data/bench20-harbor")
     pr.add_argument("--revision", default="main")

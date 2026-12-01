@@ -73,6 +73,10 @@ RUN test -n "${DSH_GIT_REF}" || (echo "DSH_GIT_REF build-arg is required" && exi
          /opt/dsh-home/profiles/node_modules/@deepseek-ai/dsh-experimental-agent-team \
     && ln -sfn /opt/dsh/packages/experimental/tool-agent-team \
          /opt/dsh-home/profiles/node_modules/@deepseek-ai/dsh-experimental-tool-agent-team \
+    && if [ -d /opt/dsh/packages/experimental/agent-team-settlement ]; then \
+         ln -sfn /opt/dsh/packages/experimental/agent-team-settlement \
+           /opt/dsh-home/profiles/node_modules/@deepseek-ai/dsh-experimental-agent-team-settlement; \
+       fi \
     && chmod -R 0777 /opt/dsh-home
 
 # ── The run layout ─────────────────────────────────────────────────────────

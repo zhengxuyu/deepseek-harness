@@ -37,7 +37,7 @@ The script refuses a `DSH_TRACE_ROOT` under the default session root (the encodi
 
 ## `dsh-container/`
 
-A container image with `dsh` and its dependencies, and the scripts that run one headless task in it. The same four files are in mllm-benchs at `PaperBench/project/paperbench/paperbench/solvers/dsh/`, where PaperBench's solver uploads `run_dsh.sh` and `harness_automation.py` into each paper's container; keep the two copies identical.
+A container image with `dsh` and its dependencies, and the scripts that run one headless task in it. The same four files are in mllm-benchs at `PaperBench/project/paperbench/paperbench/solvers/dsh/`, where PaperBench's solver uploads `run_dsh.sh` and `harness_automation.py` into each paper's container; the two copies share these files' common part. mllm-benchs' copy adds what only PaperBench needs (the blacklist guard, continuing an earlier run), so the two are not byte-identical and nothing checks them against each other: make a change to the shared part here first, then carry it over by hand.
 
 | File | Role |
 |---|---|

@@ -26,8 +26,11 @@
 #   --api-key-env V     host variable holding that route's key (default OPENROUTER_API_KEY)
 #   --model-spec F      JSON file declaring the model           (default: the spec below)
 #   --route-spec F      JSON file of route-level fields         (default: OpenRouter's, below, when --provider openrouter)
-#   --settlement F      JSON file for agent-team-settlement; needs a dsh build that ships it
+#   --settlement F      JSON file for agent-team-settlement, the plugin's own config (on master:
+#                       deadlineMs, stallMs, stopGraceMs, all required). Needs a dsh build that
+#                       ships the plugin; a run whose plugin does not load ends as a setup failure
 #   --mem-limit M       memory cap for the container, swap included, docker notation   (default 14g)
+#   --cpus N            CPUs the container may use, docker notation (2, 1.5)           (default: no cap)
 #   --gpus              give the container the host's GPUs
 #   --name N            container name                          (default dsh-<out-dir name>)
 #   --detach            start and return; follow with `docker logs -f <name>`, remove with `docker rm <name>`
@@ -57,7 +60,7 @@ OPENROUTER_ROUTE_SPEC='{"api": "openai-completions", "baseURL": "https://openrou
 OUT="$1"; shift
 TASK=""; PAPER=""; IMAGE=openclaw-task-dsh:latest; MODEL=deepseek/deepseek-v4.1-flash; EFFORT=high
 DELEGATION=agent-team; HOURS=1; PROVIDER=openrouter; API_KEY_ENV=OPENROUTER_API_KEY
-MODEL_SPEC_FILE=""; ROUTE_SPEC_FILE=""; SETTLEMENT_FILE=""; MEM_LIMIT=14g; GPUS=0; NAME=""; DETACH=0; CHECK=0
+MODEL_SPEC_FILE=""; ROUTE_SPEC_FILE=""; SETTLEMENT_FILE=""; MEM_LIMIT=14g; CPUS=""; GPUS=0; NAME=""; DETACH=0; CHECK=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --task)        TASK="$2"; shift 2 ;;
@@ -73,6 +76,7 @@ while [[ $# -gt 0 ]]; do
     --route-spec)  ROUTE_SPEC_FILE="$2"; shift 2 ;;
     --settlement)  SETTLEMENT_FILE="$2"; shift 2 ;;
     --mem-limit)   MEM_LIMIT="$2"; shift 2 ;;
+    --cpus)        CPUS="$2"; shift 2 ;;
     --gpus)        GPUS=1; shift ;;
     --name)        NAME="$2"; shift 2 ;;
     --detach)      DETACH=1; shift ;;
@@ -84,6 +88,7 @@ done
 # ── Check the inputs ─────────────────────────────────────────────────────────
 case "$DELEGATION" in agent-team|team-mode|none) ;; *) die "--delegation must be agent-team, team-mode or none" ;; esac
 [[ "$MEM_LIMIT" =~ ^[0-9]+[kmg]$ ]] || die "--mem-limit must be like 14g"
+[[ -z "$CPUS" || "$CPUS" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "--cpus must be a number like 2 or 1.5"
 [[ -n "${!API_KEY_ENV:-}" ]] || die "$API_KEY_ENV is not set (dsh's key)"
 [[ "$CHECK" == 1 || -f "$TASK" ]] || die "--task FILE is required and must exist"
 [[ -z "$PAPER" || -d "$PAPER" ]] || die "--paper $PAPER is not a directory"
@@ -109,6 +114,7 @@ for v in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
 done
 [[ -n "${HTTPS_PROXY:-}${https_proxy:-}${HTTP_PROXY:-}${http_proxy:-}" ]] && ARGS+=(-e NODE_USE_ENV_PROXY=1)
 [[ "$GPUS" == 1 ]] && ARGS+=(--gpus all)
+[[ -n "$CPUS" ]] && ARGS+=(--cpus "$CPUS")
 
 if [[ "$CHECK" == 1 ]]; then
   exec docker run --rm "${ARGS[@]}" "$IMAGE" bash /opt/dsh-launch/run_dsh.sh check
@@ -136,7 +142,8 @@ json.dump({
     "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "container": "$NAME", "image": "$IMAGE", "image_id": image_id,
     "dsh_revision": revision[0] if revision else None, "task": "$TASK", "paper": "$PAPER" or None,
     "model": "$MODEL", "effort": "$EFFORT", "delegation": "$DELEGATION", "time_limit_seconds": $TIME_LIMIT,
-    "provider": "$PROVIDER", "api_key_env": "$API_KEY_ENV", "mem_limit": "$MEM_LIMIT", "gpus": bool($GPUS),
+    "provider": "$PROVIDER", "api_key_env": "$API_KEY_ENV", "mem_limit": "$MEM_LIMIT", "cpus": "$CPUS" or None,
+    "gpus": bool($GPUS),
     "model_spec": json.loads('''$MODEL_SPEC'''), "route_spec": json.loads('''${ROUTE_SPEC:-null}'''),
     "settlement": json.loads('''${SETTLEMENT:-null}'''),
 }, open(sys.argv[1], "w"), indent=2)
@@ -144,11 +151,11 @@ EOF
 
 printf 'run          : %s   container: %s\n' "$OUT" "$NAME"
 printf 'image        : %s\n' "$IMAGE"
-printf 'agent        : %s (%s), delegation %s, %sh, memory %s%s\n' "$MODEL" "$EFFORT" "$DELEGATION" "$HOURS" "$MEM_LIMIT" "$([[ $GPUS == 1 ]] && echo ', gpus')"
+printf 'agent        : %s (%s), delegation %s, %sh, memory %s, cpus %s%s\n' "$MODEL" "$EFFORT" "$DELEGATION" "$HOURS" "$MEM_LIMIT" "${CPUS:-all}" "$([[ $GPUS == 1 ]] && echo ', gpus')"
 if [[ "$DETACH" == 1 ]]; then
   docker run -d "${ARGS[@]}" "$IMAGE" bash -c "$INNER" >/dev/null
   printf 'started      : docker logs -f %s ; result in %s/logs/dsh-run.json ; then docker rm %s\n' "$NAME" "$OUT" "$NAME"
-  printf 'stop         : docker exec %s pkill -INT -f "dsh --profile" (dsh flushes its session)\n' "$NAME"
+  printf 'stop         : docker exec %s pkill -INT -f "dsh --profile" (dsh flushes its session; dsh-run.json says stopped)\n' "$NAME"
 else
   docker run --rm "${ARGS[@]}" "$IMAGE" bash -c "$INNER"
 fi

@@ -48,7 +48,7 @@ key 只按变量名传给容器（`-e VAR`），不会出现在命令行、文�
 
 ```sh
 export OPENROUTER_API_KEY=...
-LAUNCH=~/projects/llm-ma/deepseek-harness/local/dsh-container/launch.sh
+LAUNCH=local/dsh-container/launch.sh        # 相对仓库根目录；在别处运行时写成绝对路径
 IMG=openclaw-task-dsh:<sha12>
 $LAUNCH run1 --image $IMG --check      # 只检查镜像和设置，打印补丁层和 job，不运行
 ```
@@ -98,14 +98,15 @@ cat run1/launch.json                  # 这次用的镜像、dsh commit 和设�
 |---|---|
 | `completed` | dsh 正常结束 |
 | `timeout` | 到了时间上限 |
-| `failed` | 出错退出，且错误重试也解决不了，或者重启次数用完 |
+| `failed` | 没有完成，原因在 `error` 字段：最后一轮没有完成（例如被输出上限截断）、配置或请求被拒绝（重试也解决不了）、插件没有加载上（`setup: …`），或者瞬时故障反复出现直到重启次数或剩余时间用完 |
+| `stopped` | 被人为停止（SIGINT 或 SIGTERM，见第 7 步） |
 
-dsh 因为其他原因退出时，脚本会在时间上限内重新启动它，接着 Lead 原来的会话继续跑；`restarts` 是重启的次数。
+只有瞬时故障和崩溃会让脚本在时间上限内重新启动 dsh、接着 Lead 原来的会话继续跑：路由自身会重试的那几个错误码、进程被信号杀掉（例如内存不足）、Node 未捕获的异常。`restarts` 是重启的次数，每次尝试的退出码和原因在 `attempts` 里。其他情况不重启。
 
 ## 7. 中途停止和清理
 
 ```sh
-docker exec dsh-run1 pkill -INT -f "dsh --profile"   # dsh 会先保存会话再退出
+docker exec dsh-run1 pkill -INT -f "dsh --profile"   # dsh 会先保存会话再退出；运行以 status: stopped 结束，不会被重新拉起
 docker rm dsh-run1                                    # 只有 --detach 的容器需要手动删
 ```
 
@@ -114,12 +115,13 @@ docker rm dsh-run1                                    # 只有 --detach 的容�
 `bench20.py` 从 [`Paper-Data/bench20-harbor`](https://huggingface.co/datasets/Paper-Data/bench20-harbor) 取 task，用上面的镜像和 `launch.sh` 跑 dsh。它只下载 task 的 `instruction.md`、`task.toml` 和 `environment/materials/`，下载后按 `MANIFEST.json` 逐个校验 SHA-256；`tests/` 里的隐藏目标论文和 rubric 一律不下载。
 
 ```sh
-local/dsh-container/bench20.py list                                   # 9 个 task 及其时限、内存、CPU
+local/dsh-container/bench20.py list                                   # 每个 task 及其时限、内存、CPU
 local/dsh-container/bench20.py run rtp-kc-001 --image $IMG            # 模型默认 deepseek/deepseek-v4.1-flash
 local/dsh-container/bench20.py run all --image $IMG --model z-ai/glm-5.3 -- --model-spec glm.json
 ```
 
-- 时限和内存默认取 task.toml 的规定（9h–76h，8–64GB），可以用 `--time-limit`、`--mem-limit` 覆盖。
+- 时限、内存和 CPU 默认取 task.toml 的规定（各 task 不同，以 `bench20.py list` 的输出为准），可以用 `--time-limit`、`--mem-limit`、`--cpus` 覆盖。
+- 同时运行的 task 数由 `--parallel` 决定，默认 1。task 数超过它时，命令会一直等到最后一个 task 启动才返回，请放在 `nohup` 或 `tmux` 里运行；`run all` 不会一次启动全部 task。
 - 默认后台运行（`launch.sh --detach`）；只跑一个 task 时可以加 `--foreground`。
 - 每个 task 一个输出目录，默认在 `~/data/bench20-runs/<task>-<模型>-<时间>/`，里面除了 launch.sh 的记录，还有 `task.md`（实际给 agent 的任务文本）和 `bench20.json`（数据集 commit、task 和设置）。
 - 任务文本里的路径改成了这个镜像的约定：`/workspace/materials` → `/home/paper`（材料，只读挂载），`/workspace/submission` → `/home/submission`。
