@@ -23,7 +23,7 @@ interface TeamMemberSnapshot {
 }
 ```
 
-每个 member 都从 `provisioning` 开始，并且只到达一个终态 roster phase：`active` 或 `failed`。roster 的 `running`／`inactive` 状态单独派生，绝不会重写该记录。此后，active 成员每结束一个回合都会追加一条只改变 `lastStop`（该 epoch 的 stop reason：`completed`、`aborted`、`error`、`max-tokens`、`refusal`）的记录，以 payload 版本 3 写入；版本 2 记录仍可读取。只要回合里有任何一条模型消息被截断，agent loop 就把这个回合报告为 `max-tokens`，即使模型之后继续写完。只有当每条被截断的消息都由 `turn-continuation` 插件的提醒接上（该提醒要求重写这条消息）、且最后一条提醒之后的消息是完整的，这个回合才记为 `completed` 并保留它的任务。被截断的消息之后如果是由其他消息开启的一步，回合仍是 `max-tokens`。
+每个 member 都从 `provisioning` 开始，并且只到达一个终态 roster phase：`active` 或 `failed`。roster 的 `running`／`inactive` 状态单独派生，绝不会重写该记录。此后，active 成员每结束一个回合都会追加一条只改变 `lastStop`（该 epoch 的 stop reason：`completed`、`aborted`、`error`、`max-tokens`、`refusal`）的记录，以 payload 版本 3 写入；版本 2 记录仍可读取。只要回合里有任何一条模型消息被截断，agent loop 就把这个回合报告为 `max-tokens`，即使模型之后继续写完。subagent 运行时在报告成员的 stop reason 之前先对这样的回合计数（`@deepseek-ai/dsh-agent` 中的 `TurnCutOffs`）：只有当 `turn-continuation` 插件的提醒（该提醒要求重写被截断的消息）出现在回合最后一条被截断的消息之后、且该提醒之后的消息是完整的，它才是 `completed`。Agent Teams 记录它收到的这个原因，所以 `lastStop`、成员的任务以及 Lead 收到的结算通知用的是同一个原因。没有任何提醒要求重写被截断消息的回合仍是 `max-tokens`。两种情况下，成员 Session 中的 `turn/end` 事件都保留 loop 的 `max-tokens`；按 Session 日志统计失败回合时，需要应用同一条规则。
 
 ## 持久 mailbox
 

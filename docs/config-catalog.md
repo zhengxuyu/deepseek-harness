@@ -805,7 +805,7 @@ export interface Config {
 
 Depends on: [`ArtifactContract`](../packages/experimental/agent-team/src/index.ts)
 
-Source: [`packages/experimental/agent-team-settlement/src/index.ts:55`](../packages/experimental/agent-team-settlement/src/index.ts)
+Source: [`packages/experimental/agent-team-settlement/src/index.ts:56`](../packages/experimental/agent-team-settlement/src/index.ts)
 
 <a id="deepseek-aidsh-experimental-api-speech-to-text"></a>
 
@@ -1159,7 +1159,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/experimental/turn-continuation/src/index.ts:53`](../packages/experimental/turn-continuation/src/index.ts)
+Source: [`packages/experimental/turn-continuation/src/index.ts:60`](../packages/experimental/turn-continuation/src/index.ts)
 
 <a id="deepseek-aidsh-file-reference-local"></a>
 

@@ -11,7 +11,7 @@ import { SessionId, type SessionEvent, type TurnEndReason } from '@deepseek-ai/d
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tools'
 import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as TurnContinuation from '../src/index.ts'
-import { Config, EMPTY_TURN_NOTICE, MAX_TOKENS_NOTICE } from '../src/index.ts'
+import { Config, EARLIER_CUT_OFF_NOTICE, EMPTY_TURN_NOTICE, MAX_TOKENS_NOTICE } from '../src/index.ts'
 
 /** A reply whose only block is reasoning: nothing to act on and nothing to print. */
 function reasoningOnly(text: string): StreamChunk[] {
@@ -111,6 +111,41 @@ describe('turn-continuation', () => {
     expect(declined.adapter.requests).toHaveLength(1)
     expect(notices(declined.agent)).toEqual([])
     expect(declined.reasons).toEqual([{ kind: 'max-tokens' }])
+  })
+
+  it('asks again for a message that was cut off while another message was waiting', async () => {
+    // The loop asks at a turn's stop boundary only when no message is waiting. One that arrives while the
+    // cut-off message is being written sends the loop straight into the next step, so the plugin first
+    // sees the cut-off message when the turn is about to end on the whole message after it.
+    const script = () => [maxTokensResponse('partial'), textResponse('read the other message'), textResponse('finished')]
+    const waiting = (test: Awaited<ReturnType<typeof harness>>): void => {
+      let sent = false
+      // While the first message streams: by the time it ends, cut off, the other message is waiting.
+      test.ctx.on('agent/assistant-stream', () => {
+        if (sent) return
+        sent = true
+        test.agent.steer(createUserMessage({ content: [{ type: 'text', text: 'meanwhile' }], source: { kind: 'user' } }))
+      })
+    }
+    const opted = await harness(script(), { maxContinuations: 1, onMaxTokens: true })
+    waiting(opted)
+    await opted.run('go')
+    expect(opted.adapter.requests).toHaveLength(3)
+    expect(notices(opted.agent)).toEqual([{
+      text: EARLIER_CUT_OFF_NOTICE,
+      source: { kind: 'turn-continuation', reason: 'max-tokens', attempt: 1, form: 'notice', summary: 'continued after an earlier message hit the output limit (1/1)' },
+    }])
+    // The notice follows the message the model wrote for the other one, not the cut-off message.
+    const order = opted.agent.session.snapshotEvents().flatMap(event =>
+      event.type === 'assistant/message' ? ['assistant'] : event.type === 'user/message' ? [event.data.source.kind] : [])
+    expect(order).toEqual(['user', 'assistant', 'user', 'assistant', 'turn-continuation', 'assistant'])
+    expect(opted.reasons).toEqual([{ kind: 'max-tokens' }])
+
+    const declined = await harness(script(), { maxContinuations: 1, onMaxTokens: false })
+    waiting(declined)
+    await declined.run('go')
+    expect(declined.adapter.requests).toHaveLength(2)
+    expect(notices(declined.agent)).toEqual([])
   })
 
   it('leaves a turn that answered or called a tool alone', async () => {

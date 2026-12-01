@@ -8,8 +8,8 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 /**
  * How a member's or delegated run's turn ended: the subagent stop reason
  * (`completed`, `aborted`, `error`, `max-tokens`, `refusal`, or a backend's
- * merged variant), except that a turn reported `max-tokens` in which the
- * continuation plugin had every cut-off message written again is `completed`.
+ * merged variant). The subagent runtime reports a cut-off turn that the
+ * continuation plugin had written again as `completed`, not `max-tokens`.
  * Kept as a string so browser clients read Team records without the host-only
  * subagent types.
  */
