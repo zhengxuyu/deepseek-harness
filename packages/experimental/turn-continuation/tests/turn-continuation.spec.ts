@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { countedTurnEnd } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -146,6 +147,22 @@ describe('turn-continuation', () => {
     await declined.run('go')
     expect(declined.adapter.requests).toHaveLength(2)
     expect(notices(declined.agent)).toEqual([])
+  })
+
+  it('lets a continued turn that calls a tool read the result before it ends', async () => {
+    // The notice tells the model to call a tool or answer. A turn that called one used to end as soon
+    // as the tool had run, the result unread, and still counted as completed.
+    const { adapter, agent, reasons, run } = await harness([
+      maxTokensResponse('partial'), toolCallResponse('c1', 'probe', {}), textResponse('read the result'),
+    ], { maxContinuations: 1, onMaxTokens: true })
+    await run('go')
+    expect(adapter.requests).toHaveLength(3)
+    expect(JSON.stringify(adapter.requests[2]!.messages)).toContain('"ok"')
+    expect(notices(agent)).toHaveLength(1)
+    const events = agent.session.snapshotEvents()
+    const end = events.findLast((event): event is SessionEvent<'turn/end'> => event.type === 'turn/end')!
+    expect(reasons).toEqual([{ kind: 'max-tokens' }])
+    expect(countedTurnEnd(events, end)).toBe('completed')
   })
 
   it('leaves a turn that answered or called a tool alone', async () => {

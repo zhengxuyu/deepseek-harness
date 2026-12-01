@@ -102,7 +102,7 @@ Your previous message was cut off at the output limit before it finished. Contin
 ##### Earlier-message notice
 
 ```markdown
-An earlier message of yours in this turn was cut off at the output limit before it finished, and a tool call in it did not run. If what it was doing is still needed and has not been done since, do it now in fewer words: call the tool, or reply with your answer. Otherwise reply with your answer.
+An earlier message of yours in this turn was cut off at the output limit before it finished; if it was calling a tool, that call did not run. If what it was doing is still needed and has not been done since, do it now in fewer words: call the tool, or reply with your answer. Otherwise reply with your answer.
 ```
 
 #### Token effect
