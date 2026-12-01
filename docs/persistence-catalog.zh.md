@@ -5392,7 +5392,7 @@ SHA-256: `a6da9ad5d42ae83a6833a8288b076688e8e0801633ea36cbdd8a30a6d9f3160c`
 
 SHA-256: `6c0a31962a7da6889c3202bc4d9b51a445d93384b0f1cf92694b07c86a2902bd`
 
-来源：[`packages/experimental/turn-continuation/src/index.ts:29`](../packages/experimental/turn-continuation/src/index.ts)
+来源：[`packages/experimental/turn-continuation/src/index.ts:36`](../packages/experimental/turn-continuation/src/index.ts)
 
 以下类型之一：
 

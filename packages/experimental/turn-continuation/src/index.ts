@@ -4,11 +4,17 @@
  * carries no tool call and no text (an empty or reasoning-only reply), or was
  * cut off at the output limit, the plugin steers a logged notice back to the
  * model instead of letting the turn close, at most `maxContinuations` times per
- * turn. The turn's recorded end reason is unchanged: a `max-tokens` turn stays
- * `max-tokens` however many continuations ran. The headless runner, the Team
- * service, and the Team settlement plugin count such a turn as completed when
- * every cut-off message in it was answered by this plugin's notice and the
- * message after the last notice was whole. They recognize the notice by its
+ * turn. The same holds for an earlier message of the turn that was cut off and
+ * never answered: the loop asks this plugin only when no other message is
+ * waiting, so a cut-off message that coincided with one is first seen here when
+ * the turn is about to end.
+ *
+ * The `turn/end` reason the loop records is unchanged: a `max-tokens` turn
+ * stays `max-tokens` in the log however many continuations ran. What counts
+ * such a turn as completed is `TurnCutOffs` in `@deepseek-ai/dsh-agent`, which
+ * the subagent runtime, the headless runner and the Team settlement plugin all
+ * read: a notice of this plugin came after the turn's last cut-off message and
+ * the message after that notice was whole. It recognizes the notice by its
  * source: kind `turn-continuation`, reason `max-tokens`.
  *
  * @module @deepseek-ai/dsh-experimental-turn-continuation
@@ -16,6 +22,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { TurnCutOffs } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
@@ -72,6 +79,16 @@ export const MAX_TOKENS_NOTICE =
   'Your previous message was cut off at the output limit before it finished. '
   + 'Continue from where it stopped: call a tool, or reply with your answer, in fewer words.'
 
+/**
+ * Notice sent when the turn's last message was whole but an earlier one was
+ * cut off and nothing asked for it again: other messages were waiting when it
+ * was cut off, the loop went on to them, and a tool call in it never ran.
+ */
+export const EARLIER_CUT_OFF_NOTICE =
+  'An earlier message of yours in this turn was cut off at the output limit before it finished, '
+  + 'and a tool call in it did not run. If what it was doing is still needed and has not been done since, '
+  + 'do it now in fewer words: call the tool, or reply with your answer. Otherwise reply with your answer.'
+
 /** What the turn's last assistant message amounts to. */
 type LastMessage = { readonly reason: TurnContinuationReason } | { readonly reason: 'actionable' } | undefined
 
@@ -101,6 +118,25 @@ function classifyLastMessage(session: Session, turn: number): LastMessage {
   return undefined
 }
 
+/**
+ * Whether the current turn holds a cut-off message that no notice of this
+ * plugin has answered, by the rule the readers of the turn's outcome apply.
+ */
+function cutOffOwed(session: Session): boolean {
+  let start = session.seq - 1
+  /* v8 ignore next -- a turn at its stop boundary has a `turn/start` below it. */
+  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+  while (start > 0 && session.eventAt(SessionSeq(start))?.type !== 'turn/start') start--
+  const cutOffs = new TurnCutOffs()
+  for (let seq = start; seq < session.seq; seq++) {
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+    const event = session.eventAt(SessionSeq(seq))
+    /* v8 ignore next -- every seq below the captured length is readable. */
+    if (event !== undefined) cutOffs.observe(event)
+  }
+  return cutOffs.owed
+}
+
 /** Continuation notices already sent in one agent's current turn. */
 interface TurnBudget {
   turn: number
@@ -116,22 +152,41 @@ export function apply(ctx: Context, config: Config): void {
   const budgets = new WeakMap<Agent, TurnBudget>()
   ctx.on('agent/turn-stopping', ({ agent, turn }) => {
     const last = classifyLastMessage(agent.session, turn)
-    if (last === undefined || last.reason === 'actionable') return
-    if (last.reason === 'max-tokens' && !config.onMaxTokens) return
+    /* v8 ignore next -- see `classifyLastMessage`: a turn at its stop boundary has an assistant message. */
+    if (last === undefined) return
+    let reason: TurnContinuationReason
+    let text: string
+    let after: string
+    if (last.reason === 'max-tokens') {
+      if (!config.onMaxTokens) return
+      reason = 'max-tokens'
+      text = MAX_TOKENS_NOTICE
+      after = 'the output limit'
+    } else if (config.onMaxTokens && cutOffOwed(agent.session)) {
+      // The last message is whole, so the owed cut-off message is an earlier one.
+      reason = 'max-tokens'
+      text = EARLIER_CUT_OFF_NOTICE
+      after = 'an earlier message hit the output limit'
+    } else if (last.reason === 'empty') {
+      reason = 'empty'
+      text = EMPTY_TURN_NOTICE
+      after = 'an empty message'
+    } else {
+      return
+    }
     const budget = budgets.get(agent)
     const used = budget?.turn === turn ? budget.used : 0
     if (used >= config.maxContinuations) return
     const attempt = used + 1
     budgets.set(agent, { turn, used: attempt })
-    const text = last.reason === 'empty' ? EMPTY_TURN_NOTICE : MAX_TOKENS_NOTICE
     agent.steer(createUserMessage({
       content: [{ type: 'text', text }],
       source: {
         kind: 'turn-continuation',
-        reason: last.reason,
+        reason,
         attempt,
         form: 'notice',
-        summary: `continued after ${last.reason === 'empty' ? 'an empty message' : 'the output limit'} (${attempt}/${config.maxContinuations})`,
+        summary: `continued after ${after} (${attempt}/${config.maxContinuations})`,
       },
     }))
   })

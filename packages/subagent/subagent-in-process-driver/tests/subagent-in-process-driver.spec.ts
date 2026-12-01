@@ -177,6 +177,29 @@ describe('startInProcessRun', () => {
     await run.dispose()
   })
 
+  it.each([
+    // A continuation notice asks for the cut-off message again, and the message after it is whole.
+    ['a continuation notice', { kind: 'turn-continuation', reason: 'max-tokens', attempt: 1 }, 'completed'],
+    // Any other message starts a step too, but nothing asked for the cut-off message again.
+    ['another message', { kind: 'user' }, 'max-tokens'],
+  ] as const)('reports a run that was cut off and then continued by %s as %s', async (_name, source, stopReason) => {
+    const { ctx, parent } = await setup([maxTokensResponse('partial answer'), textResponse('the whole answer')])
+    let sent = false
+    ctx.on('agent/turn-stopping', ({ agent: subject }) => {
+      if (sent || subject === parent) return
+      sent = true
+      // The continuation source kind is declared by a plugin this package does not import.
+      subject.steer(createUserMessage({ content: [{ type: 'text', text: 'go on' }], source: source as never }))
+    })
+    const run = await startInProcessRun(request(parent), {})
+    const result = await run.result
+    // The loop ends the turn `max-tokens` either way.
+    expect(ctx.agents.get(run.id)!.session.snapshotEvents().findLast(event => event.type === 'turn/end'))
+      .toMatchObject({ data: { reason: { kind: 'max-tokens' } } })
+    expect(result).toMatchObject({ stopReason, output: [{ type: 'text', text: 'the whole answer' }] })
+    await run.dispose()
+  })
+
   it('keeps earlier streamed text when the final step appends an empty usage-only message', async () => {
     // A tool-only max-tokens step records an empty assistant/message for
     // usage. The result retains the preceding assistant output.

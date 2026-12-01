@@ -504,6 +504,8 @@ describe('headless runner', () => {
     ['the continuation notice', { kind: 'turn-continuation', reason: 'max-tokens', attempt: 1 }, { code: 0, err: '' }],
     // Any other message starts a step too, but nothing asked for the cut-off message again.
     ['another message', { kind: 'user' }, { code: 1, err: 'dsh: turn ended: max-tokens\n' }],
+    // The plugin's other reason answers an empty message, not a cut-off one.
+    ['the notice for an empty message', { kind: 'turn-continuation', reason: 'empty', attempt: 1 }, { code: 1, err: 'dsh: turn ended: max-tokens\n' }],
   ] as const)('counts a turn cut off at the output limit and then continued by %s', async (_name, source, expected) => {
     const test = await bench({
       afterPrompt(session, message) {

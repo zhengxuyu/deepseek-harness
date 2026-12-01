@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { foldConsumedWork } from '@deepseek-ai/dsh-agent'
+import { countedTurnEnd, foldConsumedWork } from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId, SessionLogOffset as SessionLogOffsetType, TurnEndReason } from '@deepseek-ai/dsh-session'
@@ -47,8 +47,8 @@ export {
 } from './structured.ts'
 
 /** Map a session turn outcome to the subagent seam's terminal vocabulary. */
-function toStopReason(reason: TurnEndReason | undefined): SubagentStopReason {
-  switch (reason?.kind) {
+function toStopReason(kind: TurnEndReason['kind'] | undefined): SubagentStopReason {
+  switch (kind) {
     case 'completed':
       return 'completed'
     case 'max-tokens':
@@ -224,7 +224,8 @@ function readResult(
   const lastEnd = foldConsumedWork(own).end
   // The seam's canonical selection rule; a partial answer survives cancel and truncation.
   const output: readonly ContentBlock[] = finalAssistantOutput(own) ?? []
-  const recorded = toStopReason(lastEnd?.data.reason)
+  // A cut-off turn the continuation plugin had written again finished its work (`TurnCutOffs`).
+  const recorded = toStopReason(lastEnd === undefined ? undefined : countedTurnEnd(own, lastEnd))
   // Disposal can tear the owner down before the loop records its ordinary
   // `aborted` end, yielding `disposed` instead.
   const stopReason: SubagentStopReason = cancelled && recorded !== 'completed' ? 'aborted' : recorded

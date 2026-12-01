@@ -2363,21 +2363,32 @@ describe('Member turns that end without completing', () => {
 
   it.each([
     // The continuation plugin's notice asks for the cut-off message again, and the message after it is whole.
-    ['the continuation plugin', true, 'in_progress', 'completed'],
+    ['the continuation plugin', 'plugin', 'in_progress', 'completed'],
+    // A message was waiting when the member was cut off, so the loop went on to it without asking the
+    // plugin; the plugin asks for the cut-off message when the turn is about to end.
+    ['the continuation plugin after a waiting message', 'plugin-late', 'in_progress', 'completed'],
     // Any other message starts a step too, but nothing asked for the cut-off message again.
-    ['another message', false, 'lost', 'max-tokens'],
-  ] as const)('after a member turn was cut off and then continued by %s, leaves its task %s', async (_name, plugin, status, lastStop) => {
+    ['another message', 'other', 'lost', 'max-tokens'],
+  ] as const)('after a member turn was cut off and then continued by %s, leaves its task %s', async (_name, mode, status, lastStop) => {
     const { ctx, lead, adapter } = await setup([
       textResponse('first turn done'), textResponse('lead reads the settlement'),
-      maxTokensResponse('cut off'), textResponse('finished'), textResponse('lead reads the settlement'),
+      maxTokensResponse('cut off'), ...mode === 'plugin-late' ? [textResponse('read the waiting message')] : [],
+      textResponse('finished'), textResponse('lead reads the settlement'),
     ])
     vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const ended: string[] = []
     ctx.on('subagent/end', (info) => { ended.push(info.stopReason) })
     const started = await spawn(ctx, lead, 'worker')
     await settledTurns(ctx, lead, adapter, 2)
-    if (plugin) {
+    if (mode !== 'other') {
       await ctx.plugin(TurnContinuation, { maxContinuations: 1, onMaxTokens: true })
+      let sent = mode === 'plugin'
+      // While the member's message streams: by the time it ends, cut off, the other message is waiting.
+      ctx.on('agent/assistant-stream', ({ agent }) => {
+        if (sent || agent.id !== started.member.id) return
+        sent = true
+        agent.steer(createUserMessage({ content: content('a message that was waiting'), source: { kind: 'user' } }))
+      })
     } else {
       let steered = false
       ctx.on('agent/turn-stopping', ({ agent }) => {
@@ -2389,9 +2400,15 @@ describe('Member turns that end without completing', () => {
     const task = await ctx.agentTeams.createTask(lead, { subject: 'work', description: 'work' })
     await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'reassign', owner: 'worker' })
     await ctx.agentTeams.sendMessage(lead, { target: 'worker', content: content('continue'), signal: SIGNAL })
-    await settledTurns(ctx, lead, adapter, 5)
-    // The loop reports both turns as cut off; only the one the plugin continued finished what it was writing.
-    expect(ended).toEqual(['completed', 'max-tokens'])
+    await settledTurns(ctx, lead, adapter, mode === 'plugin-late' ? 6 : 5)
+    // The loop ends the second turn `max-tokens` either way. The subagent runtime counts it, and the board,
+    // the member's last stop and the notice the Lead reads all carry that one reason.
+    expect(ended).toEqual(['completed', lastStop])
+    const settlements = lead.session.snapshotEvents().flatMap(event =>
+      event.type === 'user/message' && event.data.source.kind === 'subagent-settled'
+        ? [event.data.content.map(block => block.type === 'text' ? block.text : '').join(' ')]
+        : [])
+    expect(settlements.at(-1)).toContain(lastStop === 'completed' ? 'finished and will do no further work' : 'ran out of room before it finished')
     await vi.waitFor(() => { expect(ctx.agentTeams.getTask(lead, task.id)).toMatchObject({ status, ownerName: 'worker' }) })
     expect(ctx.agentTeams.listMembers(lead)[1]).toMatchObject({ name: 'worker', lastStop })
   })

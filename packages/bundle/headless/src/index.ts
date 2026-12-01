@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { installModelSelection } from '@deepseek-ai/dsh-agent'
+import { installModelSelection, TurnCutOffs } from '@deepseek-ai/dsh-agent'
 import type { Agent, ModelSelectionRef } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-fs'
@@ -137,21 +137,15 @@ interface HeadlessIo {
 /**
  * Aggregate the last assistant text and turn outcome in one owned interval.
  *
- * The agent loop reports `max-tokens` for a turn in which any model message
- * was cut off at the output limit, also when the model went on afterwards.
- * Such a turn is `completed` here only when each cut-off message was answered
- * by a `turn-continuation` notice, which tells the model to write the message
- * again, and the message after the last notice was whole. A cut-off message
- * followed by a step that any other message started stays `max-tokens`.
+ * A turn the agent loop ended `max-tokens` is `completed` here under the rule
+ * of `TurnCutOffs` in `@deepseek-ai/dsh-agent`: a continuation notice came
+ * after its last cut-off message and the message after that notice was whole.
  */
 function summarize(session: Session, firstSeq: SessionLogOffset): RunOutcome {
   let started = false
   let text = ''
   let reason: SessionEvent<'turn/end'>['data']['reason'] | undefined
-  // The latest model message was cut off; a continuation notice followed it; a cut-off message was left as it was.
-  let open = false
-  let continued = false
-  let abandoned = false
+  const cutOffs = new TurnCutOffs()
   const length = session.seq
   for (let seq = firstSeq; seq < length; seq++) {
     // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
@@ -159,33 +153,22 @@ function summarize(session: Session, firstSeq: SessionLogOffset): RunOutcome {
     if (event === undefined) {
       throw new Error(`headless summary cannot read seq ${String(seq)} below captured length ${String(length)}`)
     }
+    cutOffs.observe(event)
     if (event.type === 'turn/start') {
       started = true
-      open = false
-      continued = false
-      abandoned = false
       continue
     }
     if (!started) continue
-    if (event.type === 'user/message') {
-      // The source kind is declared by the continuation plugin, which this package does not import.
-      const source: { readonly kind: string; readonly reason?: unknown } = event.data.source
-      if (source.kind === 'turn-continuation' && source.reason === 'max-tokens') continued = true
-    }
     if (event.type === 'assistant/message') {
       const joined = event.data.message.content
         .filter(block => block.type === 'text')
         .map(block => block.text)
         .join('')
       if (joined !== '') text = joined
-      if (open && !continued) abandoned = true
-      open = event.data.stream.some(entry =>
-        entry.type === 'chunk' && entry.chunk.type === 'finish' && entry.chunk.reason.kind === 'max-tokens')
-      continued = false
     }
     if (event.type === 'turn/end') reason = event.data.reason
   }
-  if (reason?.kind === 'max-tokens' && !open && !abandoned) reason = { kind: 'completed' }
+  if (reason !== undefined && cutOffs.outcome(reason.kind) !== reason.kind) reason = { kind: 'completed' }
   return { text, reason }
 }
 

@@ -10,7 +10,6 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { SubagentRuntime, SubagentRunEndInfo, SubagentRunId, SubagentRunInfo, SubagentStopReason } from '@deepseek-ai/dsh-subagent'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { TeamActivity } from './activity.ts'
-import { TurnCutOffs } from './cut-off.ts'
 import { errorMessage, TeamError } from './error.ts'
 import { TeamJournal } from './journal.ts'
 import { TeamRuntimeLifecycle } from './lifecycle.ts'
@@ -41,7 +40,6 @@ export type * from './types.ts'
 export type { TeamMembership } from './roster.ts'
 export { TeamId, TeamMessageId, TeamTaskId } from './types.ts'
 export { TeamError } from './error.ts'
-export { TurnCutOffs } from './cut-off.ts'
 export { taskOpen, taskOutstanding, taskStarted, taskUncollected } from './task-status.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -63,8 +61,6 @@ interface TrackedRun {
   readonly local: boolean
   /** The board row of a tracked plain run, settled once its creation transaction commits; absent for a member's turn. */
   readonly task?: Promise<TeamTaskView>
-  /** The run's model messages, when its Session is in this process; a run elsewhere feeds it nothing. */
-  readonly cutOffs: TurnCutOffs
 }
 
 /** Validate one positive safe-integer deployment limit. */
@@ -134,7 +130,6 @@ export class TeamService extends TypertRemoteService {
     ctx.on('session/event', (session, event) => {
       this.mailbox.observeSessionEvent(session, event)
       this.observeMemberFailure(session, event)
-      this.observeModelMessage(session, event)
     })
     ctx.on('agent/created', ({ agent }) => { this.scheduleRecovery(agent) })
     ctx.on('agent/status', ({ agent }) => {
@@ -394,7 +389,7 @@ export class TeamService extends TypertRemoteService {
     const root = this.leadOf(parent)
     if (root === undefined) return
     if (this.journal.state(root).members.some(member => member.id === info.id)) {
-      this.runs.set(info.runId, { root, childId: info.id, local: info.local, cutOffs: new TurnCutOffs() })
+      this.runs.set(info.runId, { root, childId: info.id, local: info.local })
       return
     }
     if (!this.config.trackSubagentRuns) return
@@ -406,14 +401,7 @@ export class TeamService extends TypertRemoteService {
     task.catch((error: unknown) => {
       this.ctx.logger.warn(`Agent Teams could not record subagent run "${info.runId}": ${errorMessage(error)}`)
     })
-    this.runs.set(info.runId, { root, childId: info.id, local: info.local, task, cutOffs: new TurnCutOffs() })
-  }
-
-  /** Feed each followed run the events of its own Session. */
-  private observeModelMessage(session: Session, event: SessionEvent): void {
-    for (const run of this.runs.values()) {
-      if (run.childId === session.id) run.cutOffs.observe(event)
-    }
+    this.runs.set(info.runId, { root, childId: info.id, local: info.local, task })
   }
 
   /**
@@ -422,14 +410,17 @@ export class TeamService extends TypertRemoteService {
    * loses the member's in-progress tasks with that stop reason: an aborted
    * turn was interrupted on purpose and the member can continue, any other
    * ending means it stopped without finishing. A tracked row completes when
-   * its run completed and is lost with the stop reason on any other. A
-   * `max-tokens` run counts as `completed` under the rule of {@link TurnCutOffs}.
+   * its run completed and is lost with the stop reason on any other. The
+   * stop reason is the one the subagent runtime reports, which already counts
+   * a cut-off turn the continuation plugin had written again as `completed`
+   * (`TurnCutOffs` in `@deepseek-ai/dsh-agent`); the parent's settlement notice
+   * carries the same reason, so the board and that notice cannot disagree.
    */
   private observeRunEnd(info: SubagentRunEndInfo): void {
     const run = this.runs.get(info.runId)
     if (run === undefined) return
     this.runs.delete(info.runId)
-    const stopReason = run.cutOffs.outcome(info.stopReason)
+    const { stopReason } = info
     if (run.task === undefined) {
       void this.roster.recordStop(run.root, run.childId, stopReason).catch((error: unknown) => {
         this.ctx.logger.warn(`Agent Teams could not record the turn outcome of member "${run.childId}": ${errorMessage(error)}`)

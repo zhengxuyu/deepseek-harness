@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Mount this plugin when an unattended agent must not stop on a turn that produced nothing to act on. At the turn's stop boundary it reads the last assistant message: one with no tool call and no text, or one cut off at the output limit when `onMaxTokens` is set, gets a logged notice steered back to the model, at most `maxContinuations` times per turn. The turn's recorded end reason stays `max-tokens`; the headless runner and Agent Teams count it as completed when every cut-off message got this notice and was rewritten whole. Each notice costs one model request.
+Mount this plugin when an unattended agent must not stop on a turn that produced nothing to act on. At the turn's stop boundary, a last message with no tool call and no text gets a logged notice steered back to the model; with `onMaxTokens`, so does a message of the turn that was cut off at the output limit and not yet answered. A turn gets at most `maxContinuations` notices; each costs one model request. The turn's recorded end reason stays `max-tokens`; readers of its outcome count it as completed when the notice had the cut-off message written again.
 
 ## Table of Contents
 
@@ -57,7 +57,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The plugin listens on `agent/turn-stopping`, which the agent loop dispatches when the model owes no response. It reads the turn's latest `assistant/message` from the Session log: a `finish` chunk with reason `max-tokens` in its stream classifies it as cut off; otherwise a message with no `tool-call` block and no non-blank `text` block is empty. For either, within the per-turn bound, it calls `agent.steer()` with a user message whose source is `{ kind: 'turn-continuation', reason, attempt, form: 'notice' }`; the loop then runs another step. The bound is held per agent and turn in memory and is also readable from the logged `attempt` values. No listener order matters: the loop re-reads its inbox after every listener.
+The plugin listens on `agent/turn-stopping`, which the agent loop dispatches when the model owes no response. It reads the turn's latest `assistant/message` from the Session log: a `finish` chunk with reason `max-tokens` in its stream classifies it as cut off; otherwise a message with no `tool-call` block and no non-blank `text` block is empty. The loop dispatches that event only when no message is waiting for the next step. A message cut off while another one was waiting, such as a teammate's mail or a background subagent's settlement notice, is therefore not seen at its own step: the loop goes on to the waiting message. When the turn later reaches its stop boundary on a whole message, the plugin reads the turn's messages by the rule of `TurnCutOffs`, and with `onMaxTokens` a cut-off message that no notice has answered gets the earlier-message notice. The subagent runtime, the headless runner and the Team settlement plugin count a `max-tokens` turn as completed by that same rule: a notice came after the turn's last cut-off message, and the message after the notice was whole. For any of the three notices, within the per-turn bound, the plugin calls `agent.steer()` with a user message whose source is `{ kind: 'turn-continuation', reason, attempt, form: 'notice' }`; the loop then runs another step. The bound is held per agent and turn in memory and is also readable from the logged `attempt` values. No listener order matters: the loop re-reads its inbox after every listener.
 
 | File | Role |
 |---|---|
@@ -85,7 +85,7 @@ The plugin listens on `agent/turn-stopping`, which the agent loop dispatches whe
 
 #### What the model sees
 
-After an empty or reasoning-only message the agent receives the first notice; after a message cut off at the output limit, with `onMaxTokens`, the second. Nothing is added to the system prompt or tool schemas.
+After an empty or reasoning-only message the agent receives the first notice; after a message cut off at the output limit, with `onMaxTokens`, the second; when the turn is about to end on a whole message while an earlier cut-off message was never answered, with `onMaxTokens`, the third. Nothing is added to the system prompt or tool schemas.
 
 ##### Empty-message notice
 
@@ -97,6 +97,12 @@ Your previous message contained no tool call and no text, so nothing happened an
 
 ```markdown
 Your previous message was cut off at the output limit before it finished. Continue from where it stopped: call a tool, or reply with your answer, in fewer words.
+```
+
+##### Earlier-message notice
+
+```markdown
+An earlier message of yours in this turn was cut off at the output limit before it finished, and a tool call in it did not run. If what it was doing is still needed and has not been done since, do it now in fewer words: call the tool, or reply with your answer. Otherwise reply with your answer.
 ```
 
 #### Token effect

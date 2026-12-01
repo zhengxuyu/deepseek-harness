@@ -17,8 +17,9 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { TurnCutOffs } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { TeamError, TurnCutOffs, taskUncollected } from '@deepseek-ai/dsh-experimental-agent-team'
+import { TeamError, taskUncollected } from '@deepseek-ai/dsh-experimental-agent-team'
 import type { TeamService, TeamTaskId, TeamTaskView } from '@deepseek-ai/dsh-experimental-agent-team'
 import type { HeadlessSettlement, HeadlessSettlementReport, HeadlessUnsettledWork } from '@deepseek-ai/dsh-headless'
 import type { TurnEndReason } from '@deepseek-ai/dsh-session'
