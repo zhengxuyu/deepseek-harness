@@ -52,4 +52,6 @@ export OPENROUTER_API_KEY=...
 local/dsh-container/launch.sh out/run1 --task task.txt --time-limit 2      # --check, --detach, --mem-limit, --model: see its header
 ```
 
+The full steps, from preparing the base image to reading the result, are in [`dsh-container/RECIPE.zh.md`](dsh-container/RECIPE.zh.md) (Chinese only).
+
 The task runs in PaperBench's layout: the task text at `/home/agent/full_instructions.txt`, an optional paper at `/home/paper`, the work in the git repository `/home/submission`, the records in `/home/logs`. `harness_automation.py`'s `PATCHES` lists each textual change made to the dsh build for benchmarking, with the defect it answers; every run records their state in `logs/dsh-patches.txt`.
