@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""How harness_automation.py ends a run, for each way dsh can exit. Needs nothing but Python and bash.
+"""How harness_automation.py ends a run, for each way dsh can exit, and what a caller's settings do.
+Needs nothing but Python, bash and git.
 
     python3 local/dsh-container/test_harness_automation.py
 
@@ -24,6 +25,7 @@ while [[ "$1" == --* ]]; do shift; done; shift; exec "$@"
 FAKE_DSH = """#!/bin/bash
 # One line of $DSH_SCRIPT per start: "<exit code>|<stderr text, \\n for newlines>|<seconds to sleep>".
 n=$(cat "$DSH_SCRIPT.n" 2>/dev/null || echo 0); echo $((n + 1)) > "$DSH_SCRIPT.n"
+printf '%s\n' "$@" > "$DSH_ARGS.$((n + 1))"
 line=$(sed -n "$((n + 1))p" "$DSH_SCRIPT"); IFS='|' read -r code text nap <<< "$line"
 trap 'exit 130' INT
 [ -n "$text" ] && printf '%b\\n' "$text" >&2
@@ -35,33 +37,31 @@ NOT_ACTIVATED = ("dsh: warning: 1 entry did not activate\\n"
 
 
 class Runs(unittest.TestCase):
-    def run_with(self, *starts: str, time_limit: int = 3600) -> dict:
-        """dsh-run.json of a run whose successive dsh starts behave as `starts` say."""
+    def run_with(self, *starts: str, time_limit: int = 3600, expect: int = 0, **settings: str) -> dict:
+        """dsh-run.json of a run whose successive dsh starts behave as `starts` say; `settings` are DSH_* variables."""
         tmp = Path(tempfile.mkdtemp())
         (tmp / "bin").mkdir()
         for name, text in (("timeout", FAKE_TIMEOUT), ("dsh", FAKE_DSH)):
             (tmp / "bin" / name).write_text(text)
             (tmp / "bin" / name).chmod(stat.S_IRWXU)
-        for sub in ("agent", "logs", "submission", "home", "opt"):
+        for sub in ("task", "logs", "home", "opt"):
             (tmp / sub).mkdir()
-        (tmp / "agent" / "full_instructions.txt").write_text("the task\n")
+        (tmp / "task" / "instructions.md").write_text("the task\n")
+        self.tmp = tmp
         (tmp / "opt" / "revision").write_text("0123456789ab\n")
         (tmp / "script").write_text("\n".join(starts) + "\n")
-        ha.AGENT_DIR, ha.LOGS_DIR, ha.SUBMISSION_DIR = tmp / "agent", tmp / "logs", tmp / "submission"
-        ha.INSTRUCTIONS, ha.RUN_JSON = tmp / "agent" / "full_instructions.txt", tmp / "logs" / "dsh-run.json"
+        ha.TASK_FILE, ha.LOGS_DIR, ha.WORK_DIR = tmp / "task" / "instructions.md", tmp / "logs", tmp / "work"
+        ha.CWD, ha.MATERIALS_DIR, ha.RUN_JSON = tmp / "work", None, tmp / "logs" / "dsh-run.json"
         ha.DSH_HOME, ha.DSH_REVISION, ha.DSH_ROOT = tmp / "home", tmp / "opt" / "revision", tmp / "opt"
         ha.RESTART_DELAYS_SECS, ha.MIN_ATTEMPT_SECS = (0,), 0
+        for name in [n for n in os.environ if n.startswith("DSH_")]:
+            del os.environ[name]
         os.environ.update({"TIME_LIMIT_SECS": str(time_limit), "DSH_MODEL": "m", "DSH_DELEGATION": "none",
                            "OPENROUTER_API_KEY": "k", "DSH_SCRIPT": str(tmp / "script"),
-                           "PATH": f"{tmp / 'bin'}:{os.environ['PATH']}"})
-        real_run = ha.subprocess.Popen
-        ha.subprocess.Popen = lambda args, **kw: real_run(args, **{**kw, "cwd": str(tmp)})
-        try:
-            self.assertEqual(ha.run(), 0)
-        finally:
-            ha.subprocess.Popen = real_run
+                           "DSH_ARGS": str(tmp / "args"), "PATH": f"{tmp / 'bin'}:{os.environ['PATH']}", **settings})
+        self.assertEqual(ha.run(), expect)
         record = json.loads(ha.RUN_JSON.read_text())
-        record["starts"] = int((tmp / "script.n").read_text())
+        record["starts"] = int((tmp / "script.n").read_text()) if (tmp / "script.n").exists() else 0
         return record
 
     def test_a_completed_turn(self):
@@ -111,6 +111,64 @@ class Runs(unittest.TestCase):
     def test_a_plugin_that_did_not_load_fails_a_run_that_already_ended(self):
         record = self.run_with(f"0|{NOT_ACTIVATED}")
         self.assertEqual(record["status"], "failed")
+
+    def args(self, start: int = 1) -> list[str]:
+        """What the `start`-th dsh was given after `--profile headless`."""
+        return (self.tmp / f"args.{start}").read_text().split("\n")[2:-1]
+
+    def test_the_default_job_names_the_layout_and_no_benchmark(self):
+        self.run_with("0")
+        job = (self.tmp / "logs" / "job.txt").read_text()
+        self.assertEqual(self.args(), [job.rstrip("\n")])
+        self.assertIn(f"Read {self.tmp / 'task' / 'instructions.md'}", job)
+        self.assertIn(f"the git repository at {self.tmp / 'work'}", job)
+        self.assertNotIn("comes with", job)  # no materials directory was given
+        self.assertTrue((self.tmp / "work" / ".git").is_dir())  # an empty work directory is made a repository
+        self.assertEqual((self.tmp / "logs" / "task.txt").read_text(), "the task\n")
+
+    def test_a_callers_job_is_sent_as_written_with_the_layout_filled_in(self):
+        self.run_with("0", DSH_JOB="Build what {task_file} asks for in {work_dir}; cwd {cwd}.", DSH_DELEGATION="none")
+        self.assertEqual(self.args(), [f"Build what {self.tmp / 'task' / 'instructions.md'} asks for in "
+                                       f"{self.tmp / 'work'}; cwd {self.tmp / 'work'}."])
+
+    def test_a_callers_rows_session_and_record_fields(self):
+        rows = self.tmp_file("- insert:\n    - id: guard\n      name: 'a-plugin'\n")
+        record = self.run_with("1|dsh: SERVER: upstream error", "0", DSH_EXTRA_PATCH_FILE=rows,
+                               DSH_RESUME_SESSION="session-earlier", DSH_RECORD_EXTRA='{"previous_elapsed_seconds": 60}')
+        self.assertTrue((self.tmp / "logs" / "cordis.patch.yml").read_text().endswith(
+            "# Rows of the caller (DSH_EXTRA_PATCH_FILE).\n- insert:\n    - id: guard\n      name: 'a-plugin'\n"))
+        # The first attempt resumes the caller's session with the job; the restart has no session of its own to find here.
+        self.assertEqual(self.args(1)[:2], ["--session-id", "session-earlier"])
+        self.assertEqual(self.args(1)[2], (self.tmp / "logs" / "job.txt").read_text().rstrip("\n"))
+        self.assertEqual((record["status"], record["previous_elapsed_seconds"]), ("completed", 60))
+
+    def tmp_file(self, text: str) -> str:
+        path = Path(tempfile.mkdtemp()) / "rows.yml"
+        path.write_text(text)
+        return str(path)
+
+    def test_agent_teams_options_reach_the_layer_or_end_the_run_in_setup(self):
+        # This stand-in dsh has neither option: no built packages under DSH_ROOT.
+        record = self.run_with("0", expect=2, DSH_DELEGATION="agent-team", DSH_LEAD_TOOLS="read,grep", DSH_ASSIGNMENT="pull")
+        self.assertEqual((record["status"], record["starts"]), ("failed", 0))
+        self.assertIn("DSH_LEAD_TOOLS: tool-agent-team", record["error"])
+        self.assertIn("DSH_ASSIGNMENT: agent-team", record["error"])
+        # A dsh that has both.
+        for package, word in (("tool-agent-team", "leadTools"), ("agent-team", "assignment")):
+            lib = self.tmp / "dsh" / "packages" / "experimental" / package / "lib"
+            lib.mkdir(parents=True)
+            (lib / "index.js").write_text(f"config.{word}\n")
+        ha_root = ha.DSH_ROOT
+        layer = ha.patch_layer(ha.Config(3600, "m", "openrouter", "high", "K", "agent-team", None, None, None,
+                                         lead_tools=("read", "grep"), assignment="pull"), self.tmp / "home")
+        self.assertIn('        leadTools: ["read", "grep"]\n', layer)
+        self.assertIn("        assignment: pull\n    - id: tool-agent-team\n", layer)
+        ha.DSH_ROOT = self.tmp / "dsh"
+        try:
+            self.assertEqual(ha.unsupported(ha.Config(3600, "m", "openrouter", "high", "K", "agent-team", None, None,
+                                                      None, lead_tools=("read",), assignment="pull")), [])
+        finally:
+            ha.DSH_ROOT = ha_root
 
 
 if __name__ == "__main__":

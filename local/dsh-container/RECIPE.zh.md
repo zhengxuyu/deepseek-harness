@@ -10,7 +10,7 @@
 docker image inspect openclaw-task:latest >/dev/null && echo ok
 ```
 
-也可以换成 PaperBench 的 `pb-env:latest` 作底座，构建时加 `--build-arg BASE_IMAGE=pb-env:latest`。两种底座最后装的是同一个 dsh 构建、同一套启动脚本和补丁。
+也可以换成别的 Debian 或 Ubuntu 镜像作底座，例如某个 benchmark 自己的 agent 镜像，构建时加 `--build-arg BASE_IMAGE=<镜像>`。不管用哪种底座，最后装的都是同一个 dsh 构建、同一套启动脚本和补丁。
 
 ## 2. 构建 dsh 镜像
 
@@ -29,18 +29,22 @@ docker build --platform=linux/amd64 -t openclaw-task-dsh:${SHA:0:12} \
 ```sh
 mkdir -p ~/dsh-runs && cd ~/dsh-runs
 cat > task.txt <<'EOF'
-<任务说明：做什么、交付什么、交付到 /home/submission>
+<任务说明：做什么、交付什么>
 EOF
 ```
 
-容器里的目录按 PaperBench 的约定：
+容器里的目录（默认值，都可以改）：
 
-| 路径 | 内容 |
-|---|---|
-| `/home/agent/full_instructions.txt` | `--task` 指定的文件，只读 |
-| `/home/paper` | `--paper` 指定的目录，只读，可选 |
-| `/home/submission` | agent 工作的 git 仓库，映射到输出目录的 `submission/` |
-| `/home/logs` | 运行记录，映射到输出目录的 `logs/` |
+| 路径 | 内容 | 改路径的参数 |
+|---|---|---|
+| `/task/instructions.md` | `--task` 指定的文件，只读 | `--task-at` |
+| `/materials` | `--materials` 指定的目录，只读，可选 | `--materials-at` |
+| `/work` | agent 工作的 git 仓库，映射到输出目录的 `work/` | `--work-at` |
+| `/logs` | 运行记录，映射到输出目录的 `logs/` | `--logs-at` |
+
+启动脚本不认识任何 benchmark。某个 benchmark 的任务说明里如果写死了自己的路径，就用上面几个参数把目录放到它写的位置；输出目录里工作仓库的名字取 `--work-at` 的最后一段。
+
+给 agent 的那一句话默认只说三件事：读任务文件；在工作仓库里做并经常提交；给了材料目录时，材料在哪里。要换成别的说法，把文字写进文件用 `--job` 传入，其中的 `{task_file}`、`{work_dir}`、`{materials_dir}`、`{cwd}` 会换成实际路径。
 
 ## 4. 设置 key 并检查
 
@@ -79,7 +83,9 @@ docker logs -f dsh-run1
 | `--model-spec F` | DeepSeek flash 系列的声明 | 模型声明的 JSON 文件（上下文窗口、输出上限、reasoning 等级、兼容设置）；换成非 DeepSeek flash 系列的模型时要给 |
 | `--provider P` / `--api-key-env V` | `openrouter` / `OPENROUTER_API_KEY` | 换 provider 时一起改 |
 | `--mem-limit M` | `14g` | 容器内存上限，含 swap |
-| `--paper DIR` | 无 | 挂到 `/home/paper` |
+| `--materials DIR` | 无 | 任务自带的材料，只读挂载 |
+| `--job FILE` | 内置的通用说法 | 给 agent 的那一句话 |
+| `--lead-tools LIST` / `--assignment M` | 无 | Agent Teams 的两个选项；镜像里的 dsh 没有这个选项时，运行在 setup 阶段失败并说明原因 |
 | `--gpus` | 关 | 把宿主机的 GPU 给容器 |
 | `--name N` | `dsh-<输出目录名>` | 容器名 |
 
@@ -87,7 +93,7 @@ docker logs -f dsh-run1
 
 ```sh
 cat run1/logs/dsh-run.json            # status、exit_code、elapsed_seconds、commits、restarts
-git -C run1/submission log --oneline  # agent 的提交
+git -C run1/work log --oneline        # agent 的提交
 ls run1/logs/dsh-sessions/            # Lead 和各成员的会话记录
 cat run1/launch.json                  # 这次用的镜像、dsh commit 和设置（不含 key）
 ```
@@ -109,25 +115,6 @@ cat run1/launch.json                  # 这次用的镜像、dsh commit 和设�
 docker exec dsh-run1 pkill -INT -f "dsh --profile"   # dsh 会先保存会话再退出；运行以 status: stopped 结束，不会被重新拉起
 docker rm dsh-run1                                    # 只有 --detach 的容器需要手动删
 ```
-
-## 跑 bench20-harbor 数据集里的 task
-
-`bench20.py` 从 [`Paper-Data/bench20-harbor`](https://huggingface.co/datasets/Paper-Data/bench20-harbor) 取 task，用上面的镜像和 `launch.sh` 跑 dsh。它只下载 task 的 `instruction.md`、`task.toml` 和 `environment/materials/`，下载后按 `MANIFEST.json` 逐个校验 SHA-256；`tests/` 里的隐藏目标论文和 rubric 一律不下载。
-
-```sh
-local/dsh-container/bench20.py list                                   # 每个 task 及其时限、内存、CPU
-local/dsh-container/bench20.py run rtp-kc-001 --image $IMG            # 模型默认 deepseek/deepseek-v4.1-flash
-local/dsh-container/bench20.py run all --image $IMG --model z-ai/glm-5.3 -- --model-spec glm.json
-```
-
-- 时限、内存和 CPU 默认取 task.toml 的规定（各 task 不同，以 `bench20.py list` 的输出为准），可以用 `--time-limit`、`--mem-limit`、`--cpus` 覆盖。
-- 同时运行的 task 数由 `--parallel` 决定，默认 1。task 数超过它时，命令会一直等到最后一个 task 启动才返回，请放在 `nohup` 或 `tmux` 里运行；`run all` 不会一次启动全部 task。
-- 默认后台运行（`launch.sh --detach`）；只跑一个 task 时可以加 `--foreground`。
-- 每个 task 一个输出目录，默认在 `~/data/bench20-runs/<task>-<模型>-<时间>/`，里面除了 launch.sh 的记录，还有 `task.md`（实际给 agent 的任务文本）和 `bench20.json`（数据集 commit、task 和设置）。
-- 任务文本里的路径改成了这个镜像的约定：`/workspace/materials` → `/home/paper`（材料，只读挂载），`/workspace/submission` → `/home/submission`。
-- 和 Harbor 的跑法不同：
-  - task 规定的 numpy、scipy 等依赖不会预先安装，底座里没有的，agent 要自己装。用 openclaw-task 的测试替身镜像跑时，numpy 就没有。
-  - 镜像能上网，而 task 原本不允许上网。任务文本里“没有一般的互联网访问”那句保留原样。
 
 ## 常见报错
 

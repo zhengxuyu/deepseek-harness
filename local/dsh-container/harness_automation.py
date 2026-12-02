@@ -1,26 +1,38 @@
-"""Start dsh headless on one PaperBench paper, inside the agent container.
+"""Start dsh headless on one task, inside a container.
 
-DshSolver (mllm-benchs, PaperBench/project/paperbench/paperbench/solvers/dsh/
-solver.py) uploads this file and run_dsh.sh to /home/agent, writes the run's
-settings to /home/agent/dsh.env, and starts run_dsh.sh detached. run_dsh.sh
-loads dsh.env and hands over to `harness_automation.py run`, which:
+A caller (launch.sh here, or a benchmark's own driver) puts the task in a file,
+sets the run's settings in the environment or in the file run_dsh.sh loads,
+and starts run_dsh.sh, which hands over to `harness_automation.py run`. This
+file knows no benchmark: where the task, the work and the records are, and what
+the agent is told, are settings.
+
+The layout, each a path in the container:
+
+- `DSH_TASK_FILE` (default /task/instructions.md): the task text.
+- `DSH_WORK_DIR` (default /work): the git repository the agent works in.
+- `DSH_MATERIALS_DIR` (optional): what the task comes with, read-only.
+- `DSH_LOGS_DIR` (default /logs): the run's records, sessions included.
+- `DSH_CWD` (default: the work directory): where dsh starts.
+
+`run`:
 
 1. applies the benchmark-side patches to the dsh build (`PATCHES`; the image
    has them baked in when it was built from this directory's Dockerfile, so
    this is a check that changes nothing);
-2. points dsh at a home whose sessions land under /home/logs, where the
-   solver's snapshots pick them up and agent.log is built from them;
-3. writes that home's cordis.patch.yml: the model and its route, and Agent
-   Teams when the delegation asks for it;
-4. runs `dsh --profile headless` with one message that says where the task is,
-   under `timeout --signal=INT` at what is left of the time limit;
+2. points dsh at a home whose sessions land under the logs directory, so
+   whoever collects the logs has every session, Lead and teammates;
+3. writes that home's cordis.patch.yml: the model and its route, Agent Teams
+   when the delegation asks for it, and the caller's own rows
+   (`DSH_EXTRA_PATCH_FILE`);
+4. runs `dsh --profile headless` with one message that says where the task is
+   (`job_text`), under `timeout --signal=INT` at what is left of the time limit;
 5. when dsh was ended by a transient failure (`restartable`: an error code the
    route itself retries, a kill by a signal such as the kernel's OOM killer, or
    an uncaught exception in Node), resumes the Lead's session (`--session-id`)
    after a pause, until the time limit. Every other exit ends the run with what
    happened: a turn that ended without completing, a configuration the model
    or dsh rejects, or a stop someone asked for (SIGINT, SIGTERM);
-6. writes /home/logs/dsh-run.json, which is what the solver polls for.
+6. writes dsh-run.json in the logs directory, which is what a caller waits for.
 
 Two layers keep an inference-service failure from ending the run. The provider
 route retries a failed model request for about 4.5 hours (`RETRY_POLICY`,
@@ -33,16 +45,29 @@ turn cut off at the output limit, for unsettled Team tasks and for an
 interrupted turn, and none of those is a failure a restart would fix. The time spent waiting counts against
 the time limit.
 
-Every file the run used is copied to /home/logs: full_instructions.txt,
-job.txt, cordis.patch.yml, dsh-revision and dsh-patches.txt.
+Every file the run used is copied to the logs directory: the task as
+task.txt, job.txt, cordis.patch.yml, dsh-revision and dsh-patches.txt.
+
+A caller with needs of its own does its preparation before run_dsh.sh and
+passes the result in:
+
+- `DSH_JOB`: the message to the agent, in place of the default. `{task_file}`,
+  `{work_dir}`, `{materials_dir}` and `{cwd}` in it are replaced by the layout.
+- `DSH_EXTRA_PATCH_FILE`: a file of patch-layer rows (YAML, as cordis.patch.yml
+  has them) appended to the layer as written, for plugins only that caller
+  mounts.
+- `DSH_RESUME_SESSION`: a session id the first attempt resumes with the job as
+  its message, when the caller restored sessions of an earlier run into the
+  logs directory.
+- `DSH_RECORD_EXTRA`: a JSON object merged into dsh-run.json.
 
 `harness_automation.py check` validates the same settings and the image without running
 anything and prints the patch layer and the job; `harness_automation.py patch` applies
 `PATCHES` only (the Dockerfile's last step).
 
-The patch layer is the one ASI-Bench's adapter composes
-(mllm-benchs ASI-Bench/ai4sci_bench/adapters/dsh_cli.py, `model_rows` and `patch_layer`),
-so a model declared for one benchmark behaves identically in the other:
+The patch layer is the one mllm-benchs' other dsh adapters compose
+(`model_rows` and `patch_layer` there), so a model declared for one benchmark
+behaves identically in another:
 
 - `agent-default-model` and `llm-pi-ai` select the run's model and declare its
   provider route. Both rows exist in dsh-base, so the patch changes their
@@ -59,19 +84,21 @@ so a model declared for one benchmark behaves identically in the other:
   stallMs and stopGraceMs, all required; an older build's fields differ, so
   write the file for the commit in the image) it also mounts
   `agent-team-settlement`, which keeps the headless run alive while tasks or
-  teammates are unfinished. The rows are written here, not taken from the
-  `agent-team-profile` bundle: that bundle also mounts the Web roster, does not
-  exist at the commit MLE-Bench and ASI-Bench pin, and this layer is
-  kept the same as ASI-Bench's so results compare. A row whose plugin does not
-  load is caught at start (`NOT_ACTIVATED`).
+  teammates are unfinished. `DSH_LEAD_TOOLS` (comma-separated) is
+  tool-agent-team's `leadTools`, the tools the Lead keeps besides the Team
+  tools; `DSH_ASSIGNMENT` (push or pull) is agent-team's `assignment`, who
+  picks the member for a shared task. The rows are written here, not taken
+  from the `agent-team-profile` bundle: that bundle also mounts the Web roster,
+  older pinned dsh commits do not have it, and this layer is kept the same as
+  the other adapters' so results compare. A row whose plugin does not load is
+  caught at start (`NOT_ACTIVATED`), and a setting the dsh in the image does
+  not have ends the run in setup with the reason (`unsupported`).
 
-One deliberate difference from ASI-Bench and MLE-Bench: the network tool stays
-on. PaperBench's instructions allow browsing (only `blacklist.txt` is off
-limits, enforced by the benchmark's monitor over agent.log), and the reference
-agent runs with web search.
+dsh-base's web tools stay mounted. A caller whose task forbids them disables
+their rows through `DSH_EXTRA_PATCH_FILE`.
 
 `apiKeyEnv` is a reference, never the secret; the key reaches dsh through the
-environment dsh.env sets. `DSH_ROUTE_SPEC` (JSON) adds route-level fields for
+environment the caller sets. `DSH_ROUTE_SPEC` (JSON) adds route-level fields for
 a provider pi-ai's catalog does not ship — `api`, `baseURL`, `headers`,
 `streamIdleTimeoutMs` — and lands in the patch file as written.
 """
@@ -89,11 +116,29 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-AGENT_DIR = Path("/home/agent")
-LOGS_DIR = Path("/home/logs")
-SUBMISSION_DIR = Path("/home/submission")
-INSTRUCTIONS = AGENT_DIR / "full_instructions.txt"
+
+
+def _path_env(name: str, default: str) -> Path:
+    return Path(os.environ.get(name) or default)
+
+
+# The layout: where the task, the work and the records are in this container.
+TASK_FILE = _path_env("DSH_TASK_FILE", "/task/instructions.md")
+WORK_DIR = _path_env("DSH_WORK_DIR", "/work")
+LOGS_DIR = _path_env("DSH_LOGS_DIR", "/logs")
+MATERIALS_DIR = Path(os.environ["DSH_MATERIALS_DIR"]) if os.environ.get("DSH_MATERIALS_DIR") else None
+CWD = _path_env("DSH_CWD", str(WORK_DIR))
 RUN_JSON = LOGS_DIR / "dsh-run.json"
+ASSIGNMENTS = ("", "push", "pull")
+# The message to the agent when the caller gives none (DSH_JOB). The task is
+# read from its file, so its text reaches the model verbatim instead of being
+# interpolated into argv.
+DEFAULT_JOB = (
+    "Your working directory is {cwd}. Read {task_file} and carry out that task completely. "
+    "Do your work in the git repository at {work_dir} and commit to it regularly."
+)
+MATERIALS_SENTENCE = " What the task comes with is in {materials_dir}; do not change it."
+JOB_ENDING = " Do not ask for confirmation; keep working until the task is done or the time limit is reached."
 # The image initialized this home at build time (Dockerfile).
 DSH_HOME = Path("/opt/dsh-home")
 DSH_REVISION = Path("/opt/dsh-revision")
@@ -101,7 +146,7 @@ DSH_ROOT = Path("/opt/dsh")
 
 DELEGATIONS = ("none", "team-mode", "agent-team")
 # SIGINT lets dsh flush its session; this long after it, dsh is killed. The
-# solver also enforces the limit from outside, with a margin, in case the
+# caller may also enforce the limit from outside, with a margin, in case the
 # launcher itself is stuck.
 KILL_AFTER_SECS = 120
 
@@ -166,7 +211,7 @@ PATCHES = (
         path="packages/web/web-fetch-http/lib/index.js",
         old="autoSelectFamily: true,",
         new="autoSelectFamily: false,",
-        why="mllm-benchs DEFECTS.md D14: an unreachable IPv6 fallback kills dsh",
+        why="an unreachable IPv6 fallback kills dsh (mllm-benchs DEFECTS.md D14)",
     ),
 )
 
@@ -182,6 +227,12 @@ class Config:
     model_spec: dict | None
     route_spec: dict | None
     settlement: dict | None
+    lead_tools: tuple[str, ...] = ()
+    assignment: str = ""
+    job: str = ""
+    extra_patch: str = ""
+    resume_session: str = ""
+    record_extra: dict | None = None
 
 
 def _json_env(name: str) -> dict | None:
@@ -195,7 +246,7 @@ def _json_env(name: str) -> dict | None:
 
 
 def load_config() -> Config:
-    """The run's settings, from the environment dsh.env sets. Raises ValueError on a bad one."""
+    """The run's settings, from the environment. Raises ValueError on a bad one."""
     missing = [k for k in ("TIME_LIMIT_SECS", "DSH_MODEL", "DSH_DELEGATION") if not os.environ.get(k)]
     if missing:
         raise ValueError(f"not set: {', '.join(missing)}")
@@ -206,10 +257,23 @@ def load_config() -> Config:
         model_spec = _json_env("DSH_MODEL_SPEC")
         route_spec = _json_env("DSH_ROUTE_SPEC")
         settlement = _json_env("DSH_SETTLEMENT")
+        record_extra = _json_env("DSH_RECORD_EXTRA")
     except json.JSONDecodeError as e:
         raise ValueError(f"bad JSON setting: {e}") from e
     if settlement and delegation != "agent-team":
         raise ValueError("DSH_SETTLEMENT follows the Agent Teams board; it needs DSH_DELEGATION=agent-team")
+    lead_tools = tuple(t.strip() for t in os.environ.get("DSH_LEAD_TOOLS", "").split(",") if t.strip())
+    assignment = os.environ.get("DSH_ASSIGNMENT", "").strip()
+    if assignment not in ASSIGNMENTS:
+        raise ValueError(f"unknown DSH_ASSIGNMENT {assignment!r}")
+    if (lead_tools or assignment) and delegation != "agent-team":
+        raise ValueError("DSH_LEAD_TOOLS and DSH_ASSIGNMENT configure Agent Teams; they need DSH_DELEGATION=agent-team")
+    extra_patch = ""
+    if os.environ.get("DSH_EXTRA_PATCH_FILE"):
+        try:
+            extra_patch = Path(os.environ["DSH_EXTRA_PATCH_FILE"]).read_text(encoding="utf-8")
+        except OSError as e:
+            raise ValueError(f"DSH_EXTRA_PATCH_FILE: {e}") from e
     api_key_env = os.environ.get("DSH_API_KEY_ENV", "OPENROUTER_API_KEY")
     if not os.environ.get(api_key_env):
         raise ValueError(f"{api_key_env} (DSH_API_KEY_ENV) is not set")
@@ -223,7 +287,39 @@ def load_config() -> Config:
         model_spec=model_spec,
         route_spec=route_spec,
         settlement=settlement,
+        lead_tools=lead_tools,
+        assignment=assignment,
+        job=os.environ.get("DSH_JOB", "").strip(),
+        extra_patch=extra_patch,
+        resume_session=os.environ.get("DSH_RESUME_SESSION", "").strip(),
+        record_extra=record_extra,
     )
+
+
+def _package_mentions(package: str, word: str) -> bool:
+    """Whether the built experimental package names ``word`` anywhere in its lib/."""
+    lib = DSH_ROOT / "packages" / "experimental" / package / "lib"
+    if not lib.is_dir():
+        return False
+    return any(word in p.read_text(encoding="utf-8", errors="replace") for p in lib.rglob("*.js"))
+
+
+def unsupported(cfg: Config) -> list[str]:
+    """Settings the dsh in this image would ignore or fail on, each with the reason.
+
+    A dsh without an option reads the patch layer without complaint and runs
+    as if the option were not there, so the run would be recorded under a
+    setting it never had.
+    """
+    revision = DSH_REVISION.read_text(encoding="utf-8").split()[0][:12] if DSH_REVISION.is_file() else "unknown"
+    problems = []
+    if cfg.settlement and not (DSH_ROOT / "packages" / "experimental" / "agent-team-settlement").is_dir():
+        problems.append(f"DSH_SETTLEMENT: dsh {revision} has no agent-team-settlement package")
+    if cfg.lead_tools and not _package_mentions("tool-agent-team", "leadTools"):
+        problems.append(f"DSH_LEAD_TOOLS: tool-agent-team in dsh {revision} has no leadTools option")
+    if cfg.assignment and not _package_mentions("agent-team", "assignment"):
+        problems.append(f"DSH_ASSIGNMENT: agent-team in dsh {revision} has no assignment option")
+    return problems
 
 
 # ── Patches ────────────────────────────────────────────────────────────────
@@ -257,7 +353,7 @@ def patch_report(states: list[tuple[Patch, str]]) -> str:
 
 
 def yaml_lines(value: object, indent: int) -> list[str]:
-    """Block YAML for nested dicts/lists with JSON scalars (ASI-Bench's _yaml_lines)."""
+    """Block YAML for nested dicts/lists with JSON scalars."""
     pad = " " * indent
     lines: list[str] = []
     if isinstance(value, dict):
@@ -302,7 +398,7 @@ def model_rows(cfg: Config) -> str:
     )
 
 
-def agent_team_rows(home: Path) -> str:
+def agent_team_rows(home: Path, lead_tools: tuple[str, ...] = (), assignment: str = "") -> str:
     disabled = ["tool-subagent", "tool-subagent-fork", "tool-subagent-control", "tool-subagent-list-agents"]
     artifact_root = json.dumps(str(home / "sessions" / "team-artifacts"))
     return (
@@ -312,11 +408,13 @@ def agent_team_rows(home: Path) -> str:
         "      name: '@deepseek-ai/dsh-experimental-agent-team'\n"
         "      config:\n"
         f"        artifactRoot: {artifact_root}\n"
-        "    - id: tool-agent-team\n"
+        + (f"        assignment: {assignment}\n" if assignment else "")
+        + "    - id: tool-agent-team\n"
         "      name: '@deepseek-ai/dsh-experimental-tool-agent-team'\n"
         "      config:\n"
         "        freshProvider: spawn\n"
         "        forkProvider: fork\n"
+        + (f"        leadTools: {json.dumps(list(lead_tools))}\n" if lead_tools else "")
     )
 
 
@@ -332,14 +430,43 @@ def settlement_row(config: dict) -> str:
 def patch_layer(cfg: Config, home: Path) -> str:
     text = "# Benchmark patch layer over dsh-base; generated by harness_automation.py.\n" + model_rows(cfg)
     if cfg.delegation == "agent-team":
-        text += agent_team_rows(home)
+        text += agent_team_rows(home, cfg.lead_tools, cfg.assignment)
         if cfg.settlement:
             text += settlement_row(cfg.settlement)
+    if cfg.extra_patch.strip():
+        text += "# Rows of the caller (DSH_EXTRA_PATCH_FILE).\n" + cfg.extra_patch.rstrip("\n") + "\n"
     return text
 
 
+def link_settlement(home: Path) -> None:
+    """The profile's link to agent-team-settlement exists exactly when this dsh ships the package.
+
+    An image is often tagged by its dsh commit only, so one built before the
+    Dockerfile made the link lacks it, and one built when the link was made
+    without looking has a link to a directory its dsh never had.
+    """
+    package = DSH_ROOT / "packages" / "experimental" / "agent-team-settlement"
+    link = home / "profiles" / "node_modules" / "@deepseek-ai" / "dsh-experimental-agent-team-settlement"
+    if package.is_dir():
+        if not link.exists():
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if link.is_symlink():
+                link.unlink()
+            link.symlink_to(package)
+    elif link.is_symlink():
+        link.unlink()
+
+
+def prepare_work() -> None:
+    """The work directory is a git repository: a mounted or empty one is initialized."""
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
+    inside = subprocess.run(["git", "-C", str(WORK_DIR), "rev-parse", "--git-dir"], capture_output=True)
+    if inside.returncode != 0:
+        subprocess.run(["git", "init", "-q", str(WORK_DIR)], check=True)
+
+
 def prepare_home(cfg: Config) -> None:
-    """Sessions go under LOGS_DIR, so the benchmark's own snapshots carry them."""
+    """Sessions go under LOGS_DIR, so whoever collects the logs has them."""
     (DSH_HOME / "tmp").mkdir(parents=True, exist_ok=True)
     (LOGS_DIR / "dsh-sessions").mkdir(parents=True, exist_ok=True)
     sessions = DSH_HOME / "sessions"
@@ -348,6 +475,7 @@ def prepare_home(cfg: Config) -> None:
     elif sessions.is_dir():
         shutil.rmtree(sessions)
     sessions.symlink_to(LOGS_DIR / "dsh-sessions")
+    link_settlement(DSH_HOME)
     (DSH_HOME / "cordis.patch.yml").write_text(patch_layer(cfg, DSH_HOME), encoding="utf-8")
     (DSH_HOME / "settings.yaml").unlink(missing_ok=True)
 
@@ -370,27 +498,26 @@ def dsh_env() -> dict[str, str]:
 # ── The job ────────────────────────────────────────────────────────────────
 
 
-def job_text(delegation: str) -> str:
-    """The one user message (mllm-benchs MLE-Bench/agents/dsh/start.sh's): read the task from a file.
+def job_text(cfg: Config) -> str:
+    """The one user message: the caller's (DSH_JOB) or the default, with the layout filled in.
 
-    The graded instructions then reach the model verbatim, by being read rather
-    than interpolated into argv.
+    A caller's message is sent as it is. The default gets the delegation's
+    opening, so the model is told which way of delegating this run has.
     """
-    job = (
-        f"Your working directory is /home. Read {INSTRUCTIONS} and carry out that task completely: "
-        "the paper is in /home/paper, and your submission is the git repository at /home/submission, "
-        "exactly as the instructions specify. Commit your work to that repository regularly; "
-        "uncommitted files are deleted before grading. Do not ask for confirmation; keep working "
-        "until the task is done or the time limit is reached."
-    )
-    if delegation == "team-mode":
-        job = (
-            "Decompose this task into reasonable subtasks and complete them in agent team mode using "
-            f"the subagent tool, then coordinate the results into the final deliverables: {job}"
-        )
-    elif delegation == "agent-team":
-        job = f"Use Agent Teams with teammates for this. {job}"
-    return job
+    template = cfg.job
+    if not template:
+        template = DEFAULT_JOB + (MATERIALS_SENTENCE if MATERIALS_DIR is not None else "") + JOB_ENDING
+        if cfg.delegation == "team-mode":
+            template = (
+                "Decompose this task into reasonable subtasks and complete them in agent team mode using "
+                f"the subagent tool, then coordinate the results into the final deliverables: {template}"
+            )
+        elif cfg.delegation == "agent-team":
+            template = f"Use Agent Teams with teammates for this. {template}"
+    for name, value in (("task_file", TASK_FILE), ("work_dir", WORK_DIR), ("cwd", CWD),
+                        ("materials_dir", MATERIALS_DIR if MATERIALS_DIR is not None else "")):
+        template = template.replace("{" + name + "}", str(value))
+    return template
 
 
 def write_run_json(record: dict) -> None:
@@ -401,7 +528,7 @@ def write_run_json(record: dict) -> None:
 
 def submission_commits() -> int:
     res = subprocess.run(
-        ["git", "-C", str(SUBMISSION_DIR), "rev-list", "--count", "HEAD"], capture_output=True, text=True
+        ["git", "-C", str(WORK_DIR), "rev-list", "--count", "HEAD"], capture_output=True, text=True
     )
     return int(res.stdout.strip()) if res.returncode == 0 and res.stdout.strip().isdigit() else 0
 
@@ -429,7 +556,7 @@ def resume_text(remaining_secs: int) -> str:
     return (
         "The harness process was restarted after an interruption (an inference-service failure or a "
         "crash). Your conversation is intact, but every teammate you had has stopped, and work they "
-        "had not written to disk is lost; files and commits in /home/submission remain. Check the "
+        f"had not written to disk is lost; files and commits in {WORK_DIR} remain. Check the "
         "repository and your task list, start teammates again for unfinished work if that helps, and "
         f"continue the original task. About {remaining_secs // 60} minutes of the time limit remain; "
         "keep committing your work."
@@ -489,7 +616,7 @@ def run_attempt(args: list[str], remaining: int, out, err, stderr_path: Path, of
     proc = subprocess.Popen(
         ["timeout", "--signal=INT", f"--kill-after={KILL_AFTER_SECS}", str(remaining),
          "dsh", "--profile", "headless", *args],
-        cwd="/home", stdout=out, stderr=err, env=dsh_env(),
+        cwd=str(CWD), stdout=out, stderr=err, env=dsh_env(),
     )
     started, missing = time.time(), None
     while True:
@@ -506,9 +633,14 @@ def run_attempt(args: list[str], remaining: int, out, err, stderr_path: Path, of
 def run() -> int:
     try:
         cfg = load_config()
-        shutil.copy(INSTRUCTIONS, LOGS_DIR / "full_instructions.txt")
+        problems = unsupported(cfg)
+        if problems:
+            raise ValueError("; ".join(problems))
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        shutil.copy(TASK_FILE, LOGS_DIR / "task.txt")
         states = apply_patches(write=True)
         (LOGS_DIR / "dsh-patches.txt").write_text(patch_report(states), encoding="utf-8")
+        prepare_work()
         prepare_home(cfg)
     except Exception as e:  # noqa: BLE001 -- any setup failure ends the run with a record
         print(f"harness_automation: setup failed: {e}", file=sys.stderr)
@@ -518,7 +650,7 @@ def run() -> int:
     print(f"harness_automation: provider={cfg.provider} model={cfg.model} effort={cfg.effort} delegation={cfg.delegation}")
     shutil.copy(DSH_HOME / "cordis.patch.yml", LOGS_DIR / "cordis.patch.yml")
     shutil.copy(DSH_REVISION, LOGS_DIR / "dsh-revision")
-    job = job_text(cfg.delegation)
+    job = job_text(cfg)
     (LOGS_DIR / "job.txt").write_text(job + "\n", encoding="utf-8")
 
     stdout_path, stderr_path = LOGS_DIR / "dsh-stdout.log", LOGS_DIR / "dsh-stderr.log"
@@ -530,8 +662,13 @@ def run() -> int:
     status, code, problem = "failed", 1, None
     while True:
         remaining = int(deadline - time.time())
-        session = lead_session_id() if attempts else None
-        args = ["--session-id", session, resume_text(remaining)] if session else [job]
+        # A later attempt resumes the Lead after a crash; the first resumes the
+        # session a caller restored (DSH_RESUME_SESSION), with the job as its message.
+        session = lead_session_id() if attempts else (cfg.resume_session or None)
+        if session:
+            args = ["--session-id", session, resume_text(remaining) if attempts else job]
+        else:
+            args = [job]
         offset = stderr_path.stat().st_size
         with open(stdout_path, "ab") as out, open(stderr_path, "ab") as err:
             note = f"\n=== harness_automation: attempt {len(attempts) + 1}, " + (
@@ -579,7 +716,7 @@ def run() -> int:
         **({"error": problem} if problem else {}),
         "elapsed_seconds": elapsed,
         "time_limit_seconds": cfg.time_limit,
-        "reproduce_sh": (SUBMISSION_DIR / "reproduce.sh").is_file(),
+        **(cfg.record_extra or {}),
         "commits": submission_commits(),
         "model": cfg.model,
         "delegation": cfg.delegation,
@@ -589,7 +726,7 @@ def run() -> int:
     write_run_json(record)
     print(
         f"dsh finished: status={status} exit={code} elapsed={elapsed}s restarts={len(attempts) - 1} "
-        f"reproduce_sh={str(record['reproduce_sh']).lower()} commits={record['commits']}"
+        f"commits={record['commits']}"
     )
     return 0
 
@@ -615,9 +752,12 @@ def check() -> int:
         print(f"settings: provider={cfg.provider} model={cfg.model} effort={cfg.effort} "
               f"delegation={cfg.delegation} time_limit={cfg.time_limit}s key={cfg.api_key_env} (set)")
         print("── cordis.patch.yml ──")
+        problems += [f"settings: {p}" for p in unsupported(cfg)]
         print(patch_layer(cfg, DSH_HOME), end="")
+        print("── layout ──")
+        print(f"task={TASK_FILE} work={WORK_DIR} materials={MATERIALS_DIR} logs={LOGS_DIR} cwd={CWD}")
         print("── job ──")
-        print(job_text(cfg.delegation))
+        print(job_text(cfg))
     for p in problems:
         print(f"PROBLEM: {p}")
     # A patch the image lacks is applied by `run`; only a real problem fails the check.
