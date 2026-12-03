@@ -136,7 +136,15 @@ STOP_EXITS = {130: "SIGINT", 143: "SIGTERM"}
 CRASH_EXITS = {134: "SIGABRT", 135: "SIGBUS", 136: "SIGFPE", 137: "SIGKILL", 139: "SIGSEGV"}
 # Node ends an uncaught exception with its version on a line of its own
 # (DEFECTS.md D14 was one: an unhandled socket error, exit 1, no dsh code).
-NODE_CRASH = re.compile(r"^Node\.js v\d+", re.MULTILINE)
+NODE_CRASH = re.compile(r"Node\.js v\d+")
+# Without --json, headless also streams the model's reasoning to stderr: this
+# line, then the model's text as it comes, with nothing marking its end. That
+# text can hold anything, a pasted Node trace or a `dsh: CODE:` line of a log
+# the model is reading, so stderr is never searched as a whole: what dsh says
+# at start is read above the first of these lines (`at_start`), and what dsh
+# and Node say as the process ends is read from the end (`closing_lines`,
+# `node_crashed`).
+REASONING_HEADER = re.compile(r"^dsh: reasoning:[ \t]*$", re.MULTILINE)
 # dsh starts anyway when a plugin of the patch layer cannot be loaded, with a
 # warning and the entries under it. A run without a row it was configured with
 # (settlement, say) is not the run that was asked for, so it is stopped. The
@@ -442,15 +450,46 @@ def stderr_since(stderr_path: Path, offset: int) -> str:
         return f.read().decode("utf-8", errors="replace")
 
 
+def at_start(text: str) -> str:
+    """The part of an attempt's stderr `text` dsh wrote before the model's first reasoning."""
+    return REASONING_HEADER.split(text, maxsplit=1)[0]
+
+
+def closing_lines(text: str) -> list[str]:
+    """The `dsh: ` lines an attempt's stderr `text` ends with: what dsh said as it ended the run.
+
+    Read from the end, past blank lines, up to the first line that is not
+    dsh's, so a line of the model's reasoning counts only when dsh wrote
+    nothing after the reasoning and the reasoning itself ends with `dsh: `
+    lines. A message dsh spreads over several lines hides its own first line
+    here; such an ending is recorded as it would be without a code, and is not
+    restarted.
+    """
+    found: list[str] = []
+    for line in reversed(text.splitlines()):
+        if not line.strip():
+            continue
+        if not line.startswith("dsh: ") or REASONING_HEADER.match(line):
+            break
+        found.append(line)
+    return found[::-1]
+
+
 def last_error_code(text: str) -> str | None:
-    """The CODE in the last `dsh: CODE: ...` line of dsh's stderr `text`."""
-    codes = re.findall(r"^dsh: ([A-Z][A-Z_]+):", text, flags=re.MULTILINE)
+    """The CODE of the last `dsh: CODE: ...` line among the closing lines of stderr `text`."""
+    codes = [m.group(1) for line in closing_lines(text) if (m := re.match(r"dsh: ([A-Z][A-Z_]+):", line))]
     return codes[-1] if codes else None
 
 
+def node_crashed(text: str) -> bool:
+    """Whether stderr `text` ends the way Node ends an uncaught exception: a blank line, then its version, last."""
+    lines = text.rstrip().splitlines()
+    return len(lines) >= 2 and bool(NODE_CRASH.match(lines[-1])) and not lines[-2].strip()
+
+
 def not_activated(text: str) -> str | None:
-    """dsh's warning that entries of the patch layer did not load, with the entries, or None."""
-    found = NOT_ACTIVATED.search(text)
+    """dsh's start-up warning that entries of the patch layer did not load, with the entries, or None."""
+    found = NOT_ACTIVATED.search(at_start(text))
     return " | ".join(found.group(0).split("\n")).strip(" |") if found else None
 
 
@@ -466,17 +505,17 @@ def restartable(code: int, text: str) -> str | None:
         return error
     if code in CRASH_EXITS:
         return f"killed by {CRASH_EXITS[code]}"
-    if NODE_CRASH.search(text):
+    if node_crashed(text):
         return "uncaught exception in Node"
     return None
 
 
 def ending(code: int, text: str) -> str:
-    """What to record for an attempt that is not restarted: the code dsh named, or its last `dsh:` line."""
+    """What to record for an attempt that is not restarted: the code dsh named, or its last closing line."""
     error = last_error_code(text)
     if error:
         return error
-    lines = [line for line in text.splitlines() if line.startswith("dsh: ") and "warning" not in line]
+    lines = [line for line in closing_lines(text) if "warning" not in line]
     return lines[-1][len("dsh: "):] if lines else f"dsh exited {code} without a completed turn"
 
 
