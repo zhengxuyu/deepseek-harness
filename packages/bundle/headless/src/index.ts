@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { installModelSelection } from '@deepseek-ai/dsh-agent'
+import { installModelSelection, TurnCutOffs } from '@deepseek-ai/dsh-agent'
 import type { Agent, ModelSelectionRef } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-fs'
@@ -134,11 +134,18 @@ interface HeadlessIo {
   exit(code: number): void
 }
 
-/** Aggregate the last assistant text and turn outcome in one owned interval. */
+/**
+ * Aggregate the last assistant text and turn outcome in one owned interval.
+ *
+ * A turn the agent loop ended `max-tokens` is `completed` here under the rule
+ * of `TurnCutOffs` in `@deepseek-ai/dsh-agent`: a continuation notice came
+ * after its last cut-off message and the message after that notice was whole.
+ */
 function summarize(session: Session, firstSeq: SessionLogOffset): RunOutcome {
   let started = false
   let text = ''
   let reason: SessionEvent<'turn/end'>['data']['reason'] | undefined
+  const cutOffs = new TurnCutOffs()
   const length = session.seq
   for (let seq = firstSeq; seq < length; seq++) {
     // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
@@ -146,6 +153,7 @@ function summarize(session: Session, firstSeq: SessionLogOffset): RunOutcome {
     if (event === undefined) {
       throw new Error(`headless summary cannot read seq ${String(seq)} below captured length ${String(length)}`)
     }
+    cutOffs.observe(event)
     if (event.type === 'turn/start') {
       started = true
       continue
@@ -160,6 +168,7 @@ function summarize(session: Session, firstSeq: SessionLogOffset): RunOutcome {
     }
     if (event.type === 'turn/end') reason = event.data.reason
   }
+  if (reason !== undefined && cutOffs.outcome(reason.kind) !== reason.kind) reason = { kind: 'completed' }
   return { text, reason }
 }
 
@@ -451,6 +460,11 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
     else projection.finish(outcome.text, report?.unsettled)
     if (outcome.reason?.kind === 'error') {
       io.stderr.write(`dsh: ${outcome.reason.error.code}: ${outcome.reason.error.message}\n`)
+    } else if (outcome.reason?.kind === 'max-tokens') {
+      // A final message cut off at the output limit is a distinct outcome from
+      // a completed answer and from a model failure; name it so a driver can
+      // tell the three apart.
+      io.stderr.write('dsh: turn ended: max-tokens\n')
     }
     const unsettled = report?.unsettled ?? []
     for (const work of unsettled) io.stderr.write(`dsh: unsettled: ${unsettledLine(work)}\n`)

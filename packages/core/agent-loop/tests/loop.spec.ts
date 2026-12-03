@@ -1361,6 +1361,37 @@ describe('agent loop', () => {
     expect(reasons).toEqual([{ kind: 'max-tokens' }])
   })
 
+  it('after a cut-off step, a later step that calls a tool is followed by a step that reads the result', async () => {
+    // The sticky max-tokens outcome used to read as "the turn ends" after every later step, so a
+    // continued turn that called a tool ended as soon as the tool had run, its result never read.
+    const adapter = new MockAdapter([
+      maxTokensResponse('first half'),
+      toolCallResponse('c1', 'probe', {}),
+      textResponse('read the result'),
+    ])
+    const ctx = await harness(adapter)
+    ctx.tools.register(defineContentToolFixture({ name: 'probe', description: 'p', parameters: {}, async execute() { return [{ type: 'text', text: 'probed' }] } }))
+    const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
+    let stops = 0
+    ctx.on('agent/turn-stopping', ({ agent: subject }) => {
+      stops++
+      if (stops === 1) {
+        subject.steer(createUserMessage({ content: [{ type: 'text', text: 'continue after truncation' }], source: { kind: 'max-tokens-test' } }))
+      }
+    })
+    const reasons: TurnEndReason[] = []
+    ctx.on('session/event', (_s, event) => { if (event.type === 'turn/end') reasons.push(event.data.reason) })
+
+    send(agent, 'go')
+    await waitForIdle(ctx, agent)
+
+    expect(adapter.requests).toHaveLength(3)
+    // The third request carries the tool's result, and the turn is not asked to stop between the call and it.
+    expect(JSON.stringify(adapter.requests[2]!.messages)).toContain('probed')
+    expect(stops).toBe(2)
+    expect(reasons).toEqual([{ kind: 'max-tokens' }])
+  })
+
   it('a completed step after no max-tokens keeps the turn completed (max-tokens does not leak across turns)', async () => {
     // Two consecutive turns: turn 1 is cut off (max-tokens), turn 2 is a clean
     // stop. The per-turn reason must be independent — turn 2 ends completed.

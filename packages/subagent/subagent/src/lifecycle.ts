@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { foldConsumedWork } from '@deepseek-ai/dsh-agent'
+import { countedTurnEnd, foldConsumedWork } from '@deepseek-ai/dsh-agent'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId, SessionLogOffset as SessionLogOffsetType } from '@deepseek-ai/dsh-session'
 import { finalAssistantOutput } from './assistant-output.ts'
@@ -230,13 +230,18 @@ export function createActivationObserver(
  * work was cancelled after it without any turn opening over it. A recorded
  * failure still wins over a cancellation — stopping a child that had already
  * failed does not turn its failure into a cancellation.
+ *
+ * A turn the loop ended `max-tokens` is counted by {@link countedTurnEnd}: when
+ * the continuation plugin had its cut-off messages written again, the epoch
+ * finished its work and reports `completed`. The lifecycle edge, the result the
+ * parent reads, and the settlement notice all carry this one reason.
  * @param events - this epoch's own event suffix.
  * @returns its terminal stop reason; `completed` only for an epoch that both
  *   closed cleanly and had nothing left to run.
  */
 function epochStopReason(events: readonly SessionEvent[]): SubagentResult['stopReason'] {
   const { end, droppedUnrun } = foldConsumedWork(events)
-  switch (end?.data.reason.kind) {
+  switch (end === undefined ? undefined : countedTurnEnd(events, end)) {
     case 'max-tokens':
       return 'max-tokens'
     case 'aborted':
