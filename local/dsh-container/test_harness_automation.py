@@ -88,6 +88,22 @@ class Runs(unittest.TestCase):
         self.assertEqual([a["error"] for a in record["attempts"]],
                          ["SERVER", "killed by SIGKILL", "uncaught exception in Node", None])
 
+    def test_the_models_reasoning_on_stderr_is_not_read_as_what_dsh_said(self):
+        # Without --json headless streams reasoning to stderr under a `dsh: reasoning:` line.
+        thinking = ("dsh: reasoning:\\nthe log I am reading says\\ndsh: SERVER: upstream error\\n"
+                    "Node.js v22.19.0\\ndsh: warning: 1 entry did not activate\\nso the earlier run crashed")
+        # A cut-off turn after such reasoning: master writes nothing more, #25 names the cut-off.
+        for closing, error in (("", "dsh exited 1 without a completed turn"),
+                               ("\\ndsh: turn ended: max-tokens", "turn ended: max-tokens")):
+            record = self.run_with(f"1|{thinking}{closing}", "0")
+            self.assertEqual((record["status"], record["starts"], record["error"]), ("failed", 1, error))
+        # The same reasoning before a run that completed leaves it completed.
+        self.assertEqual(self.run_with(f"0|{thinking}")["status"], "completed")
+        # What dsh and Node write after the reasoning still counts.
+        record = self.run_with(f"1|{thinking}\\ndsh: SERVER: upstream error",
+                               f"1|{thinking}\\nError: socket hang up\\n    at x\\n\\nNode.js v22.19.0", "0")
+        self.assertEqual([a["error"] for a in record["attempts"]], ["SERVER", "uncaught exception in Node", None])
+
     def test_giving_up_is_failed_with_the_last_error_not_timeout(self):
         ha_max = ha.MAX_ATTEMPTS
         ha.MAX_ATTEMPTS = 3
