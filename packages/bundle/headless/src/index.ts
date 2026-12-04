@@ -3,8 +3,9 @@
  * rides over dsh-base without Host, HTTP, or browser plugins; this runner
  * creates one Agent through the core registry (or adopts the exact Session a
  * `--session-id` names), drives the task to quiescence, streams provider
- * reasoning to stderr, flushes its Session, prints the final assistant text to
- * stdout, and exits. With `--json` it projects the run as newline-delimited
+ * reasoning to stderr, lets an optional settlement provider record the task
+ * and follow it and its delegated work, flushes its Session, prints the final
+ * assistant text to stdout, and exits. With `--json` it projects the run as newline-delimited
  * events instead of the final text.
  *
  * @module @deepseek-ai/dsh-headless
@@ -14,7 +15,7 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { installModelSelection } from '@deepseek-ai/dsh-agent'
+import { installModelSelection, TurnCutOffs } from '@deepseek-ai/dsh-agent'
 import type { Agent, ModelSelectionRef } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-fs'
@@ -54,6 +55,71 @@ export const Config: z<Config> = z.object({
   json: z.boolean(),
 })
 
+/** One piece of work a settlement provider did not collect before the run ended. */
+export interface HeadlessUnsettledWork {
+  /** The provider's identity for the work, such as a task id. */
+  readonly id: string
+  /** The work's short title. */
+  readonly subject: string
+  /** Who held the work when the run ended; absent when nobody did. */
+  readonly owner?: string
+  /** The state the provider left the work in, in the provider's vocabulary. */
+  readonly state: string
+  /** Why the work was not collected. */
+  readonly reason: string
+}
+
+/** What a settlement provider could not collect before the run ended. */
+export interface HeadlessSettlementReport {
+  /** One row per piece of work that did not settle; empty when everything did. */
+  readonly unsettled: readonly HeadlessUnsettledWork[]
+}
+
+/**
+ * Format one unsettled row for stderr.
+ * @param work - the row to format.
+ * @returns the text that follows `dsh: unsettled: `.
+ */
+export function unsettledLine(work: HeadlessUnsettledWork): string {
+  const owner = work.owner === undefined ? '' : ` owned by ${work.owner}`
+  return `${work.id} "${work.subject}"${owner}: ${work.reason}`
+}
+
+/** One run a settlement provider follows from its submitted task to its end. */
+export interface HeadlessSettlementRun {
+  /**
+   * Wait until the root is idle with the run's task and all delegated work
+   * settled, or until the provider gives up on what remains and records that.
+   * The provider owns the wait for the root's turns, including any bound on it.
+   * @returns the work that did not settle. The root is idle when this resolves,
+   * unless the provider's bound on stopping it passed first.
+   */
+  settle(): Promise<HeadlessSettlementReport>
+}
+
+/**
+ * Optional host service that owns the end of a run. A provider records the
+ * task the run was started with, follows it and the work the root delegated,
+ * and reports what never settled; without one the runner exits as soon as the
+ * root turn ends.
+ */
+export interface HeadlessSettlement {
+  /**
+   * Start following one run before its task is submitted to the root.
+   * @param root - the run's exact live root Agent, idle when called.
+   * @param task - the task text the runner is about to submit.
+   * @returns the run to settle once the task has been submitted.
+   */
+  begin(root: Agent, task: string): Promise<HeadlessSettlementRun>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Delegated-work settlement for one-shot runs; provided by a plugin that tracks delegation. */
+    headlessSettlement?: HeadlessSettlement
+  }
+}
+
 /** Outcome of one owned run interval. */
 interface RunOutcome {
   text: string
@@ -68,11 +134,18 @@ interface HeadlessIo {
   exit(code: number): void
 }
 
-/** Aggregate the last assistant text and turn outcome in one owned interval. */
+/**
+ * Aggregate the last assistant text and turn outcome in one owned interval.
+ *
+ * A turn the agent loop ended `max-tokens` is `completed` here under the rule
+ * of `TurnCutOffs` in `@deepseek-ai/dsh-agent`: a continuation notice came
+ * after its last cut-off message and the message after that notice was whole.
+ */
 function summarize(session: Session, firstSeq: SessionLogOffset): RunOutcome {
   let started = false
   let text = ''
   let reason: SessionEvent<'turn/end'>['data']['reason'] | undefined
+  const cutOffs = new TurnCutOffs()
   const length = session.seq
   for (let seq = firstSeq; seq < length; seq++) {
     // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
@@ -80,6 +153,7 @@ function summarize(session: Session, firstSeq: SessionLogOffset): RunOutcome {
     if (event === undefined) {
       throw new Error(`headless summary cannot read seq ${String(seq)} below captured length ${String(length)}`)
     }
+    cutOffs.observe(event)
     if (event.type === 'turn/start') {
       started = true
       continue
@@ -94,6 +168,7 @@ function summarize(session: Session, firstSeq: SessionLogOffset): RunOutcome {
     }
     if (event.type === 'turn/end') reason = event.data.reason
   }
+  if (reason !== undefined && cutOffs.outcome(reason.kind) !== reason.kind) reason = { kind: 'completed' }
   return { text, reason }
 }
 
@@ -360,24 +435,40 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
   const firstSeq = agent.session.seq
   const projection = config.json === true ? projectJsonRun(ctx, agent, io.stdout, { cwd }) : undefined
   const stopReasoning = projection === undefined ? streamReasoning(ctx, agent, io.stderr) : undefined
+  let report: HeadlessSettlementReport | undefined
   try {
     try {
+      const followed = await ctx.get('headlessSettlement')?.begin(agent, task)
       agent.followup(createUserMessage({
         content: [{ type: 'text', text: task }],
         source: { kind: 'user' },
       }))
-      await agent.whenIdle()
+      if (followed === undefined) {
+        await agent.whenIdle()
+        report = undefined
+      } else {
+        // The root turn ending is not the run ending when the root delegated work:
+        // the provider follows the root's turns and that work, and may wake the root again.
+        report = await followed.settle()
+      }
     } finally {
       stopReasoning?.()
     }
     await sessions.flush(agent.session)
     const outcome = summarize(agent.session, firstSeq)
     if (projection === undefined) io.stdout.write(outcome.text + '\n')
-    else projection.finish(outcome.text)
+    else projection.finish(outcome.text, report?.unsettled)
     if (outcome.reason?.kind === 'error') {
       io.stderr.write(`dsh: ${outcome.reason.error.code}: ${outcome.reason.error.message}\n`)
+    } else if (outcome.reason?.kind === 'max-tokens') {
+      // A final message cut off at the output limit is a distinct outcome from
+      // a completed answer and from a model failure; name it so a driver can
+      // tell the three apart.
+      io.stderr.write('dsh: turn ended: max-tokens\n')
     }
-    io.exit(outcome.reason?.kind === 'completed' ? 0 : 1)
+    const unsettled = report?.unsettled ?? []
+    for (const work of unsettled) io.stderr.write(`dsh: unsettled: ${unsettledLine(work)}\n`)
+    io.exit(outcome.reason?.kind === 'completed' && unsettled.length === 0 ? 0 : 1)
   } finally {
     projection?.dispose()
   }

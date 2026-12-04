@@ -2042,7 +2042,7 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
 
 ### `list_agents`
 
-列出 Lead 与所有持久 teammate，以及可用于寻址的 target 和当前可用状态。inactive 表示没有轮次在执行，不表示任务结果。provisioning 与 failed 描述成员创建状态。
+列出 Lead 与所有持久 teammate，以及可用于寻址的 target、当前可用状态和 lastStop（其最近一次回合如何结束）。inactive 表示没有轮次在执行，不表示任务结果。provisioning 与 failed 描述成员创建状态。
 
 ```json
 {
@@ -2193,7 +2193,8 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
       "enum": [
         "pending",
         "in_progress",
-        "completed"
+        "completed",
+        "lost"
       ]
     },
     "owner": {
@@ -2273,6 +2274,10 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
     "owner": {
       "type": "string",
       "description": "Member target from spawn_teammate or list_agents for Lead-only reassign; omit to unassign."
+    },
+    "reason": {
+      "type": "string",
+      "description": "Why the task is taken from its owner or reopened, for release, reassign, and reopen. Recorded on the task's attempts, which every member reads on the task. A member receives it in a notice only when the Lead unassigns or reassigns a task that member is working on; reopen and an owner's own release notify nobody. It does not change the subject or description."
     }
   },
   "required": [
@@ -2287,7 +2292,7 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
 
 ### `wait_agent`
 
-等待本次调用开始后下一次 teammate 状态、mailbox 或共享任务变更。它绝不会唤醒 inactive member；若没有其他 member 正在 running 或 provisioning，则立即返回 noProgress。唤醒或超时后应重新列出状态，而不是轮询。
+等待本次调用开始后下一次 teammate 状态、mailbox 或共享任务变更，并返回发生变化的成员与任务，包括期间被删除的任务。它绝不会唤醒 inactive member；若没有其他 member 正在 running 或 provisioning，则立即返回 noProgress。
 
 ```json
 {

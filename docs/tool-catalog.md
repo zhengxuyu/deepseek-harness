@@ -2036,7 +2036,7 @@ Source: [`packages/experimental/tool-agent-team/src/index.ts`](../packages/exper
 
 ### `list_agents`
 
-List the Lead and every durable teammate with an addressable target and current availability. inactive means no turn is executing, not a task result. provisioning and failed describe member creation.
+List the Lead and every durable teammate with an addressable target, current availability, and lastStop, how its latest turn ended. inactive means no turn is executing, not a task result. provisioning and failed describe member creation.
 
 ```json
 {
@@ -2187,7 +2187,8 @@ List shared tasks, including readiness, owner, revision, blockers, and write-sco
       "enum": [
         "pending",
         "in_progress",
-        "completed"
+        "completed",
+        "lost"
       ]
     },
     "owner": {
@@ -2267,6 +2268,10 @@ Compare-and-set a shared task action using the latest revision from team_task_ge
     "owner": {
       "type": "string",
       "description": "Member target from spawn_teammate or list_agents for Lead-only reassign; omit to unassign."
+    },
+    "reason": {
+      "type": "string",
+      "description": "Why the task is taken from its owner or reopened, for release, reassign, and reopen. Recorded on the task's attempts, which every member reads on the task. A member receives it in a notice only when the Lead unassigns or reassigns a task that member is working on; reopen and an owner's own release notify nobody. It does not change the subject or description."
     }
   },
   "required": [
@@ -2281,7 +2286,7 @@ Source: [`packages/experimental/tool-agent-team/src/index.ts`](../packages/exper
 
 ### `wait_agent`
 
-Wait for the next teammate status, mailbox, or shared-task change after this call starts. This never wakes inactive members and returns noProgress immediately when no other member is running or provisioning. Re-list after wakeup or timeout instead of polling.
+Wait for the next teammate status, mailbox, or shared-task change after this call starts, and return the members and tasks that changed, including a task deleted meanwhile. This never wakes inactive members and returns noProgress immediately when no other member is running or provisioning.
 
 ```json
 {

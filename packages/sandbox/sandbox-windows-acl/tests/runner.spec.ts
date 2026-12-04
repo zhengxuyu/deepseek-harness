@@ -539,6 +539,13 @@ describe.skipIf(!isWin32 || !pwshAvailable())('windows-acl runner', () => {
     mkdirSync(child)
     writeFileSync(join(granted, 'file.txt'), 'x')
     writeFileSync(join(child, 'deep.txt'), 'x')
+    // The deny reaches an existing subdirectory as an inherited ACE, and inherited ACEs are evaluated
+    // after explicit ones. Applying a descriptor to a tree whose DACLs are not marked auto-inherited
+    // (a hosted CI runner's temp directory creates such trees) turns each subdirectory's inherited
+    // allow ACEs into explicit ones, which then precede the deny. Reset the tree to inherited-only,
+    // auto-inherited DACLs first, so the test covers the deny rather than the fixture's descriptor flags.
+    const reset = spawnSync('icacls', [granted, '/reset', '/T', '/C', '/Q'], { encoding: 'utf8', timeout: 60_000 })
+    expect(reset.status, `icacls: ${reset.stdout}${reset.stderr}`).toBe(0)
     const grant = AclWriteGrant.create(workspaceWriteSid(granted))
     grant.add(granted, true)
     try {

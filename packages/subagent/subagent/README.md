@@ -64,7 +64,7 @@ Every exact live Agent can use `sendMessage()` with a direct continuable child; 
 
 ### Failure and recovery
 
-Requests that need a capability the chosen provider lacks fail loudly at start rather than being silently ignored. A failed child run returns a stop reason, and provider backends add a safe diagnostic; a cancelled request settles as `aborted`. Children are isolated: a crashed or misbehaving child cannot corrupt the parent's session.
+Requests that need a capability the chosen provider lacks fail loudly at start rather than being silently ignored. A failed child run returns a stop reason, and provider backends add a safe diagnostic; a cancelled request settles as `aborted`. A child whose turn was cut off at the output limit reports `max-tokens`, unless a `turn-continuation` notice had the cut-off message written again; that run reports `completed`, on the lifecycle edge, in the result, and in the settlement notice. Children are isolated: a crashed or misbehaving child cannot corrupt the parent's session.
 
 -----
 

@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-> **Branch notice.** From now on, the `master` branch of this fork holds our own modifications. To run baseline experiments, use the [`dsh-offical-c36a83f`](https://github.com/zhengxuyu/deepseek-harness/tree/dsh-offical-c36a83f) branch.
+> **Branch notice.** From now on, the `master` branch of this fork holds our own modifications. To run baseline experiments, use the [`baseline-official`](https://github.com/zhengxuyu/deepseek-harness/tree/baseline-official) tag.
 
 DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
 
@@ -57,7 +57,7 @@ dsh ships two ways for an agent to hand work to other agents. `tool-subagent` is
 | File isolation | none | none — write scopes warn about overlap, they do not lock |
 | Observed on ASI-Bench b1, this fork as of 2026-08-27, `--profile headless` | 12 of 60 instances exited with subagents still running and delivered nothing | 0 of 52 so far; median completed runtime 3255s against a ~1950s single-agent baseline |
 
-The last row is the practical difference under `--profile headless`, where a run ends when the root agent's turn ends. A root that dispatched background subagents and yielded has ended its turn, so the run exits and the children's work is lost. A Lead blocks in `wait_agent` instead. Neither surface has typed outputs, a harness-checked notion of done, or a recorded state for work that was lost; those are tracked in [zhengxuyu/mllm-benchs](https://github.com/zhengxuyu/mllm-benchs/blob/main/DEFECTS.md).
+The last row is the practical difference under `--profile headless`, where a run ends when the root agent's turn ends unless a settlement provider is mounted. A root that dispatched background subagents and yielded has ended its turn, so without one the run exits and the children's work is lost, while a Lead blocks in `wait_agent` instead. The headless runner accepts an optional `ctx.headlessSettlement` service; [`agent-team-settlement`](packages/experimental/agent-team-settlement/README.md) provides it over the Team board, `agent-team` can record plain `subagent` runs on that board (`trackSubagentRuns`), and work the run has to give up on is recorded as `lost` rather than dropped. Neither surface has typed outputs or a harness-checked notion of done; those are tracked in [zhengxuyu/mllm-benchs](https://github.com/zhengxuyu/mllm-benchs/blob/main/DEFECTS.md).
 
 ## Community and support
 

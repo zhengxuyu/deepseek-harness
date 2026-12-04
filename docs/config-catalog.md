@@ -745,10 +745,47 @@ export interface Config {
   readonly maxMessageBytes?: number
   /** Maximum milliseconds allowed for Team-owned runtime disposal. */
   readonly disposalTimeoutMs?: number
+  /**
+   * Record every subagent run delegated below the Lead as an owned in-progress
+   * task on the Lead's board, completed or lost when the run ends. Off by
+   * default: the board then holds only tasks members created.
+   */
+  readonly trackSubagentRuns?: boolean
 }
 ```
 
-Source: [`packages/experimental/agent-team/src/types.ts:130`](../packages/experimental/agent-team/src/types.ts)
+Source: [`packages/experimental/agent-team/src/types.ts:313`](../packages/experimental/agent-team/src/types.ts)
+
+<a id="deepseek-aidsh-experimental-agent-team-settlement"></a>
+
+## `@deepseek-ai/dsh-experimental-agent-team-settlement`
+
+Requires: `agentTeams`
+
+```ts config-catalog
+/** Deployment limits for how long a one-shot run follows delegated work. */
+export interface Config {
+  /**
+   * Milliseconds from the start of the run before the root's turn is cancelled,
+   * every running teammate is interrupted, and every task still in progress is
+   * marked lost. At most 2147483647, the longest delay a timer accepts.
+   */
+  readonly deadlineMs: number
+  /**
+   * Milliseconds without any Team change, while no task owner is running, before
+   * the remaining tasks are marked lost. At least ten seconds, at most one hour.
+   */
+  readonly stallMs: number
+  /**
+   * Milliseconds to wait, after the deadline stopped the root and the
+   * teammates, for their turns to end. When it passes the run is reported
+   * without them, so the run ends at most this long after the deadline.
+   */
+  readonly stopGraceMs: number
+}
+```
+
+Source: [`packages/experimental/agent-team-settlement/src/index.ts:34`](../packages/experimental/agent-team-settlement/src/index.ts)
 
 <a id="deepseek-aidsh-experimental-api-speech-to-text"></a>
 
@@ -1088,6 +1125,22 @@ export interface Config {
 
 Source: [`packages/experimental/tool-agent-team/src/index.ts:17`](../packages/experimental/tool-agent-team/src/index.ts)
 
+<a id="deepseek-aidsh-experimental-turn-continuation"></a>
+
+## `@deepseek-ai/dsh-experimental-turn-continuation`
+
+```ts config-catalog
+/** Deployment bounds for how often one turn is continued. */
+export interface Config {
+  /** Maximum continuation notices sent within one turn before it is allowed to end as it is. */
+  readonly maxContinuations: number
+  /** Whether a message cut off at the output limit is continued too, not only an empty one. */
+  readonly onMaxTokens: boolean
+}
+```
+
+Source: [`packages/experimental/turn-continuation/src/index.ts:60`](../packages/experimental/turn-continuation/src/index.ts)
+
 <a id="deepseek-aidsh-file-reference-local"></a>
 
 ## `@deepseek-ai/dsh-file-reference-local`
@@ -1181,7 +1234,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/bundle/headless/src/index.ts:42`](../packages/bundle/headless/src/index.ts)
+Source: [`packages/bundle/headless/src/index.ts:43`](../packages/bundle/headless/src/index.ts)
 
 <a id="deepseek-aidsh-hmr"></a>
 
@@ -1780,6 +1833,15 @@ export interface PiAiCompatProfile {
    * `openai-completions`, the three Responses protocols, `anthropic-messages`.
    */
   supportsLongCacheRetention?: boolean
+  /**
+   * Whether requests carrying a Session id send it as session-affinity
+   * headers (`session_id`, `x-client-request-id`, `x-session-affinity`; a
+   * route detected as OpenRouter sends only `x-session-id`), so a self-hosted
+   * gateway can attribute each model call to its Session; off unless
+   * configured, and dropped when `cacheRetention` is `none`.
+   * `openai-completions`.
+   */
+  sendSessionAffinityHeaders?: boolean
   /** Whether the endpoint accepts per-tool `eager_input_streaming`; `anthropic-messages`. */
   supportsEagerToolInputStreaming?: boolean
   /** Whether the endpoint accepts `cache_control` on tool definitions; `anthropic-messages`. */

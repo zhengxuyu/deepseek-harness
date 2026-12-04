@@ -2770,6 +2770,35 @@ describe('continuable settlement delivery', () => {
     )
   })
 
+  it.each([
+    // A continuation notice asks for the cut-off message again, and the message after it is whole.
+    ['a continuation notice', { kind: 'turn-continuation', reason: 'max-tokens', attempt: 1 }, 'completed',
+      'finished and will do no further work unless you send it more.'],
+    // Any other message starts a step too, but nothing asked for the cut-off message again.
+    ['another message', { kind: 'user' }, 'max-tokens', 'ran out of room before it finished.'],
+  ] as const)('reports a child that was cut off and then continued by %s as %s, on the lifecycle edge and in the notice', async (_name, source, stopReason, sentence) => {
+    const { ctx, parent } = await setup([maxTokensResponse('half an ans'), textResponse('the whole answer'), textResponse('parent ack')])
+    const ends: string[] = []
+    ctx.on('subagent/end', (info) => { ends.push(info.stopReason) })
+    let sent = false
+    ctx.on('agent/turn-stopping', ({ agent: subject }) => {
+      if (sent || subject === parent) return
+      sent = true
+      // The continuation source kind is declared by a plugin this package does not import.
+      subject.steer(createUserMessage({ content: [{ type: 'text', text: 'go on' }], source: source as never }))
+    })
+    const started = await ctx.subagents.startContinuable(startSpec(parent))
+    await waitNoActivation(ctx, started.childId)
+
+    await vi.waitFor(() => { expect(settlementNotices(parent)).toHaveLength(1) })
+    // The loop ends the turn `max-tokens` either way; both readers get the counted reason.
+    expect(ends).toEqual([stopReason])
+    expect(settlementNotices(parent)[0]!.text).toBe(
+      `Background subagent ${started.childId} ${sentence}`
+      + '\nIts closing message:\nthe whole answer',
+    )
+  })
+
   it('tells the parent a policy-rejected delivery was declined, not finished', async () => {
     const { ctx, parent } = await setup([textResponse('parent ack')])
     // A pre-step rejection on the child — a UserPromptSubmit deny, a policy
