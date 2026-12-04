@@ -37,8 +37,12 @@ NOT_ACTIVATED = ("dsh: warning: 1 entry did not activate\\n"
 
 
 class Runs(unittest.TestCase):
-    def run_with(self, *starts: str, time_limit: int = 3600, expect: int = 0, **settings: str) -> dict:
-        """dsh-run.json of a run whose successive dsh starts behave as `starts` say; `settings` are DSH_* variables."""
+    def run_with(self, *starts: str, time_limit: int = 3600, expect: int = 0, lead_session: bool = False,
+                 **settings: str) -> dict:
+        """dsh-run.json of a run whose successive dsh starts behave as `starts` say; `settings` are DSH_* variables.
+
+        `lead_session`: a Lead session is in the logs, as after a turn that ran.
+        """
         tmp = Path(tempfile.mkdtemp())
         (tmp / "bin").mkdir()
         for name, text in (("timeout", FAKE_TIMEOUT), ("dsh", FAKE_DSH)):
@@ -46,6 +50,11 @@ class Runs(unittest.TestCase):
             (tmp / "bin" / name).chmod(stat.S_IRWXU)
         for sub in ("task", "logs", "home", "opt"):
             (tmp / sub).mkdir()
+        if lead_session:
+            session = tmp / "logs" / "dsh-sessions" / "lead" / "session.v4.jsonl"
+            session.parent.mkdir(parents=True)
+            session.write_text(json.dumps({"type": "session", "id": "session-lead", "delegationDepth": 0,
+                                           "createdAt": 1}) + "\n")
         (tmp / "task" / "instructions.md").write_text("the task\n")
         self.tmp = tmp
         (tmp / "opt" / "revision").write_text("0123456789ab\n")
@@ -210,18 +219,38 @@ class Runs(unittest.TestCase):
         self.assertIn("DSH_RECORD_EXTRA may not set the launcher's own fields: status", record["error"])
 
     def test_restart_incomplete_resumes_a_turn_that_did_not_complete(self):
-        record = self.run_with("1|dsh: turn ended: max-tokens", "1", "1|dsh: UNSUPPORTED_REASONING_EFFORT: no",
-                               DSH_RESTART_INCOMPLETE="1")
-        # Two incomplete turns are resumed; a code no restart fixes still ends the run.
+        # #25 names the cut-off and unsettled work; a dsh before it writes nothing.
+        record = self.run_with("1|dsh: turn ended: max-tokens\\ndsh: unsettled: task-1", "1",
+                               "1|dsh: UNSUPPORTED_REASONING_EFFORT: no", lead_session=True, DSH_RESTART_INCOMPLETE="1")
+        # Two incomplete turns are resumed, on the Lead's session; a code no restart fixes still ends the run.
         self.assertEqual((record["status"], record["starts"], record["error"]),
                          ("failed", 3, "UNSUPPORTED_REASONING_EFFORT"))
         self.assertEqual([a["error"] for a in record["attempts"]][:2],
-                         ["turn did not complete (turn ended: max-tokens)",
+                         ["turn did not complete (unsettled: task-1)",
                           "turn did not complete (dsh exited 1 without a completed turn)"])
+        self.assertEqual(self.args(2)[:2], ["--session-id", "session-lead"])
+        self.assertIn("your last turn ended before the task was done", self.args(2)[2])
         # A stop someone asked for is still not restarted.
-        record = self.run_with("130", "0", DSH_RESTART_INCOMPLETE="1")
+        record = self.run_with("130", "0", lead_session=True, DSH_RESTART_INCOMPLETE="1")
         self.assertEqual((record["status"], record["starts"]), ("stopped", 1))
         self.assertEqual(self.run_with("0", expect=2, DSH_RESTART_INCOMPLETE="yes")["status"], "failed")
+
+    def test_restart_incomplete_does_not_restart_a_failure_dsh_reports_without_a_code(self):
+        # These repeat on every start: a session that does not exist, a plugin that cannot start, a bad argument.
+        for stderr in ('dsh: session "session-x" does not exist; omit --session-id to start a new Session',
+                       "dsh: plugin agent-team failed to start: Cannot find module",
+                       "dsh: a task is required, for example: dsh --profile headless \"run the tests\"",
+                       "dsh: turn ended: max-tokens\\ndsh: session store is read-only"):
+            record = self.run_with(f"1|{stderr}", "0", lead_session=True, DSH_RESTART_INCOMPLETE="1")
+            self.assertEqual((record["status"], record["starts"]), ("failed", 1), stderr)
+        # Without a Lead session no turn ran, whatever dsh wrote.
+        record = self.run_with("1", "0", DSH_RESTART_INCOMPLETE="1")
+        self.assertEqual((record["status"], record["starts"]), ("failed", 1))
+
+    def test_restart_incomplete_stops_when_incomplete_attempts_keep_ending_at_once(self):
+        record = self.run_with(*["1"] * 10, lead_session=True, DSH_RESTART_INCOMPLETE="1")
+        self.assertEqual((record["status"], record["starts"]), ("failed", 3))
+        self.assertTrue(record["error"].endswith("3 attempts in a row ended within 60s"))
 
 
 if __name__ == "__main__":

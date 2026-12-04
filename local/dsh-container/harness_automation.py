@@ -47,8 +47,14 @@ turn cut off at the output limit, for unsettled Team tasks and for an
 interrupted turn, and none of those is a failure a restart would fix. A caller
 whose dsh cannot continue such turns itself (the turn-continuation plugin is on
 master from #25) and that wants the run to go on to the time limit sets
-`DSH_RESTART_INCOMPLETE=1`: an exit with no dsh error code is then resumed like
-a crash. The time spent waiting counts against the time limit.
+`DSH_RESTART_INCOMPLETE=1`: an exit that ended a turn without completing it is
+then resumed like a crash (`turn_incomplete`: the Lead's session exists, and
+dsh's closing lines are only `turn ended:` / `unsettled:` lines, or none, as a
+dsh before #25 ends such a turn). A failure dsh reports without a code (a
+session that does not exist, a plugin that cannot start, a bad argument) ends
+with another `dsh: ` line and is not restarted, and neither is a run whose
+incomplete attempts keep ending within a minute (`MAX_QUICK_INCOMPLETE`). The
+time spent waiting counts against the time limit.
 
 Every file the run used is copied to the logs directory: the task as
 task.txt, job.txt, cordis.patch.yml, dsh-revision and dsh-patches.txt.
@@ -216,6 +222,13 @@ REASONING_HEADER = re.compile(r"^dsh: reasoning:[ \t]*$", re.MULTILINE)
 # warning and the entries under it. A run without a row it was configured with
 # (settlement, say) is not the run that was asked for, so it is stopped. The
 # warning comes at start; stderr is watched for it this long into each attempt.
+# The closing lines with which dsh (from #25) ends a turn that did not complete;
+# a dsh before #25 writes none for it.
+INCOMPLETE_LINE = re.compile(r"^dsh: (?:turn ended|unsettled): ")
+# With DSH_RESTART_INCOMPLETE, this many incomplete attempts in a row that each
+# end within QUICK_INCOMPLETE_SECS end the run: no turn that short is real work.
+MAX_QUICK_INCOMPLETE = 3
+QUICK_INCOMPLETE_SECS = 60
 NOT_ACTIVATED = re.compile(r"^dsh: warning: \d+ entr(?:y|ies) did not activate\n(?:.*\n){0,10}", re.MULTILINE)
 ACTIVATION_SECS = 120
 
@@ -655,6 +668,20 @@ def not_activated(text: str) -> str | None:
     return " | ".join(found.group(0).split("\n")).strip(" |") if found else None
 
 
+def turn_incomplete(code: int, text: str) -> bool:
+    """Whether an attempt that ended with exit `code` and stderr `text` ended a turn that did not complete.
+
+    headless exits 1 for it, and its closing lines are only the reasons a turn
+    did not complete (`INCOMPLETE_LINE`), or none. Any other closing `dsh: `
+    line is a failure dsh reports without a code. The Lead's session must
+    exist: without it no turn ran.
+    """
+    if code != 1 or last_error_code(text) is not None:
+        return False
+    lines = [line for line in closing_lines(text) if not line.startswith("dsh: warning:")]
+    return all(INCOMPLETE_LINE.match(line) for line in lines) and lead_session_id() is not None
+
+
 def restartable(code: int, text: str) -> str | None:
     """Why an attempt that ended with exit `code` and stderr `text` is worth another, or None.
 
@@ -736,7 +763,7 @@ def run() -> int:
     start = time.time()
     deadline = start + cfg.time_limit
     attempts: list[dict] = []
-    status, code, problem, incomplete = "failed", 1, None, False
+    status, code, problem, incomplete, quick = "failed", 1, None, False, 0
     while True:
         remaining = int(deadline - time.time())
         # A later attempt resumes the Lead after a crash; the first resumes the
@@ -760,11 +787,13 @@ def run() -> int:
         # clock tells the time limit from a crash.
         timed_out = code in (124, 137) and time.time() - attempt_start >= remaining - 5
         retry = None if code == 0 or timed_out or missing or code in STOP_EXITS else restartable(code, text)
-        # A turn that ended without completing names no dsh error code.
-        incomplete = (retry is None and cfg.restart_incomplete and code != 0 and not timed_out
-                      and not missing and code not in STOP_EXITS and last_error_code(text) is None)
+        incomplete = (retry is None and cfg.restart_incomplete and not timed_out and not missing
+                      and turn_incomplete(code, text))
         if incomplete:
             retry = f"turn did not complete ({ending(code, text)})"
+            quick = quick + 1 if time.time() - attempt_start < QUICK_INCOMPLETE_SECS else 0
+        else:
+            quick = 0
         if missing:
             status, problem = "failed", f"setup: {missing}"
         elif timed_out:
@@ -780,6 +809,9 @@ def run() -> int:
             pause = RESTART_DELAYS_SECS[min(len(attempts) + 1, len(RESTART_DELAYS_SECS)) - 1]
             if len(attempts) + 1 >= MAX_ATTEMPTS:
                 status, problem = "failed", f"{retry}; gave up after {MAX_ATTEMPTS} attempts"
+            elif quick >= MAX_QUICK_INCOMPLETE:
+                status, problem = "failed", (f"{retry}; {quick} attempts in a row ended within "
+                                             f"{QUICK_INCOMPLETE_SECS}s")
             elif deadline - time.time() - pause < MIN_ATTEMPT_SECS:
                 status, problem = "failed", f"{retry}; too little of the time limit left for another attempt"
             else:
