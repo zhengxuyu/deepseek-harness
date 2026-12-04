@@ -152,8 +152,10 @@ describe('Node program process', () => {
     expect((await run({ program, bindings: [] })).error?.kind).toBe('timeout')
   })
 
-  it('retains console output emitted immediately before a non-yielding program', async () => {
-    const { run } = await setup({ timeoutMs: 1000, graceMs: 50 })
+  // The deadline starts before the child is spawned. It leaves the child seconds to start and log, so the
+  // log is read well before the deadline and does not depend on the 50 ms drain after the process is stopped.
+  it('retains console output emitted immediately before a non-yielding program', { timeout: 20_000 }, async () => {
+    const { run } = await setup({ timeoutMs: 5000, graceMs: 50 })
     const result = await run({ program: 'console.log("before hot loop"); for (;;) {}', bindings: [] })
     expect(result.error?.kind).toBe('timeout')
     expect(result.logs).toEqual(['before hot loop'])
