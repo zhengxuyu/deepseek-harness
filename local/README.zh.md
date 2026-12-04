@@ -37,14 +37,15 @@ id 定向 patch 会整体替换该行的 `config` 而非深度合并，因此覆
 
 ## `dsh-container/`
 
-一个装好 `dsh` 及其依赖的容器镜像，以及在其中运行一个 headless 任务的脚本。这四个文件在 mllm-benchs 的 `PaperBench/project/paperbench/paperbench/solvers/dsh/` 下也有一份，PaperBench 的 solver 会把 `run_dsh.sh` 和 `harness_automation.py` 上传进每篇论文的容器；两份共用这些文件里通用的部分。mllm-benchs 那一份另外加了只有 PaperBench 需要的内容（黑名单拦截、接着之前的运行继续），所以两份并不逐字节相同，目前也没有任何检查把它们互相比对：通用部分的修改先在这里做，再手工带过去。
+一个装好 `dsh` 及其依赖的容器镜像，以及在其中运行一个 headless 任务的脚本。这里的文件不认识任何 benchmark 或数据集：任务、工作仓库和记录在容器里的位置，以及对 agent 说的话，都是设置项。某个 benchmark 自己的代码放在那个 benchmark 那边（mllm-benchs）；它用这个目录在某个固定 commit 上的内容构建镜像，并把自己的目录布局、给 agent 的话和额外的补丁层条目作为设置传进来。
 
 | 文件 | 作用 |
 |---|---|
 | `Dockerfile` | 在 `BASE_IMAGE`（默认 `openclaw-task:latest`）上安装 Node（底座没有 ^22.19 或 >=24 时）、pnpm 和固定 commit 的 `dsh`。清空底座的 entrypoint，并应用启动器的补丁。 |
-| `harness_automation.py` | 容器内：`run`（打补丁、写 dsh home、在时间上限内运行 `dsh --profile headless`、写 `/home/logs/dsh-run.json`）、`check`（检查镜像和设置，不运行）、`patch`。 |
-| `run_dsh.sh` | 容器内：加载 `DSH_ENV_FILE`（默认 `/home/agent/dsh.env`）或环境变量，然后启动 `harness_automation.py`。 |
-| `launch.sh` | 宿主机：用该镜像启动容器（带内存上限，key 只按变量名传入），运行一个任务，把 `logs/`、`submission/` 和 `launch.json` 写到输出目录。 |
+| `harness_automation.py` | 容器内：`run`（打补丁、写 dsh home、在时间上限内运行 `dsh --profile headless`、瞬时故障后重启、在记录目录写 `dsh-run.json`）、`check`（检查镜像和设置，不运行）、`patch`。设置项列在它的 docstring 里。 |
+| `run_dsh.sh` | 容器内：给了 `DSH_ENV_FILE` 时加载它指的文件，否则用环境变量，然后启动 `harness_automation.py`。 |
+| `launch.sh` | 宿主机：用该镜像启动容器（带内存上限，key 只按变量名传入），运行一个任务，把 `logs/`、工作仓库和 `launch.json` 写到输出目录。 |
+| `test_harness_automation.py` | 用假的 `dsh` 和 `timeout` 运行 `harness_automation.py`：dsh 各种退出方式下运行如何结束，以及调用方的设置起什么作用。运行方式：`python3 local/dsh-container/test_harness_automation.py`。 |
 
 ```sh
 docker build --platform=linux/amd64 -t openclaw-task-dsh:latest --build-arg DSH_GIT_REF=<sha> local/dsh-container/
@@ -54,4 +55,4 @@ local/dsh-container/launch.sh out/run1 --task task.txt --time-limit 2      # --c
 
 从准备底座到看结果的完整步骤见 [`dsh-container/RECIPE.zh.md`](dsh-container/RECIPE.zh.md)。
 
-任务按 PaperBench 的目录约定运行：任务说明在 `/home/agent/full_instructions.txt`，可选的论文在 `/home/paper`，工作在 git 仓库 `/home/submission` 中进行，记录写到 `/home/logs`。`harness_automation.py` 的 `PATCHES` 列出为 benchmark 对 dsh 构建所做的每一处文本改动及其对应的缺陷；每次运行都会把它们的状态记录到 `logs/dsh-patches.txt`。
+默认情况下，任务说明在 `/task/instructions.md`，可选的材料在 `/materials`，工作在 git 仓库 `/work` 中进行，记录写到 `/logs`。`launch.sh` 的 `--task-at`、`--materials-at`、`--work-at`、`--logs-at`（对应设置项 `DSH_TASK_FILE`、`DSH_MATERIALS_DIR`、`DSH_WORK_DIR`、`DSH_LOGS_DIR`）可以把它们放到任务说明里写的位置。调用方不用改这些文件就能给运行加东西：`DSH_JOB` 替换给 agent 的话，`DSH_EXTRA_PATCH_FILE` 追加补丁层条目，`DSH_RESUME_SESSION` 接着调用方恢复出来的会话继续，`DSH_RECORD_EXTRA` 给 `dsh-run.json` 加字段（不能是启动器自己写的字段），`DSH_RESTART_INCOMPLETE=1` 在一轮没完成就结束时接着 Lead 的会话继续，给没有 turn-continuation 插件的 dsh 用。`harness_automation.py` 的 `PATCHES` 列出为 benchmark 对 dsh 构建所做的每一处文本改动及其对应的缺陷；每次运行都会把它们的状态记录到 `logs/dsh-patches.txt`。

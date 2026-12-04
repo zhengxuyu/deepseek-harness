@@ -6,20 +6,19 @@
 #   docker/Dockerfile: python:3.12-slim with Node 22, the openclaw CLI and the
 #   corporate CA. Its build needs that repository's untracked certificate and
 #   gateway files, so it is built there, not here.
-# - `pb-env:latest` is PaperBench's agent image (ubuntu 24.04, docker CLI,
-#   conda `agent` env, /home/{paper,submission,logs,agent}). mllm-benchs'
-#   PaperBench/run-dsh-bench.sh builds pb-env-dsh from it.
+# - any other Debian or Ubuntu image, for instance a benchmark's own agent
+#   image with its toolchain and directories; the benchmark's driver passes it.
 # Each step below skips what the base already has, so both bases end with the
 # same dsh build, launcher and patches.
 #
-# dsh is built with the same recipe as mllm-benchs' MLE-Bench/agents/dsh/Dockerfile
-# and ASI-Bench task image, so all benchmarks run one binary. Pin by commit,
+# dsh is built with the same recipe as the other dsh images of mllm-benchs, so
+# every benchmark runs one binary. Pin by commit,
 # never by branch: Docker caches the clone layer on the command string, so a
 # branch name would silently reuse a stale build.
 #
 #   docker build --platform=linux/amd64 -t openclaw-task-dsh:<sha12> \
 #     --build-arg DSH_GIT_REF=<sha> <this directory>
-#   docker build --platform=linux/amd64 -t pb-env-dsh:<sha12> --build-arg BASE_IMAGE=pb-env:latest \
+#   docker build --platform=linux/amd64 -t <name>:<sha12> --build-arg BASE_IMAGE=<another base> \
 #     --build-arg DSH_GIT_REF=<sha> <this directory>
 #
 # Behind a proxy, Docker passes HTTP_PROXY / HTTPS_PROXY / NO_PROXY build args
@@ -37,7 +36,7 @@ USER root
 # ── System packages ────────────────────────────────────────────────────────
 # git, curl and xz fetch and unpack Node and dsh; build-essential and python3
 # build the native modules pnpm compiles; zstd reads dsh's session traces;
-# procps gives pkill, which the PaperBench solver uses to stop dsh.
+# procps gives pkill, with which a run is stopped from outside.
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates curl xz-utils git zstd procps build-essential python3 \
     && rm -rf /var/lib/apt/lists/*
@@ -79,12 +78,12 @@ RUN test -n "${DSH_GIT_REF}" || (echo "DSH_GIT_REF build-arg is required" && exi
        fi \
     && chmod -R 0777 /opt/dsh-home
 
-# ── The run layout ─────────────────────────────────────────────────────────
-# harness_automation.py works in PaperBench's layout: the task under /home/agent and
-# /home/paper, the work in the git repository /home/submission, the records in
-# /home/logs. pb-env has it; on another base it is made here.
-RUN mkdir -p /home/agent /home/logs /home/paper /home/submission \
-    && (git -C /home/submission rev-parse --git-dir >/dev/null 2>&1 || git init -q /home/submission) \
+# ── The default layout ─────────────────────────────────────────────────────
+# harness_automation.py's defaults: the task in /task, the work in the git
+# repository /work, the records in /logs. A caller with a layout of its own
+# names its paths in the settings and these stay empty.
+RUN mkdir -p /task /work /logs \
+    && (git -C /work rev-parse --git-dir >/dev/null 2>&1 || git init -q /work) \
     && (git config --global user.email >/dev/null || git config --global user.email "agent@example.com") \
     && (git config --global user.name >/dev/null || git config --global user.name "agent")
 
@@ -94,8 +93,8 @@ RUN mkdir -p /home/agent /home/logs /home/paper /home/submission \
 # changes made to the dsh build for benchmarking, each naming the mllm-benchs
 # DEFECTS.md entry it answers (`patch`). They are applied here and again at every start,
 # so an image built before a patch existed still runs patched; their state is
-# in /opt/dsh-patches and in each run's /home/logs/dsh-patches.txt. Last, so
+# in /opt/dsh-patches and in each run's dsh-patches.txt. Last, so
 # the dsh build layer above stays cached.
 COPY harness_automation.py run_dsh.sh /opt/dsh-launch/
 RUN python3 /opt/dsh-launch/harness_automation.py patch | tee /opt/dsh-patches
-WORKDIR /home
+WORKDIR /work
