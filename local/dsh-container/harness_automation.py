@@ -30,9 +30,11 @@ The layout, each a path in the container:
    route itself retries, a kill by a signal such as the kernel's OOM killer, or
    an uncaught exception in Node), resumes the Lead's session (`--session-id`)
    after a pause, until the time limit. Every other exit ends the run with what
-   happened: a turn that ended without completing, a configuration the model
-   or dsh rejects, or a stop someone asked for (SIGINT, SIGTERM);
-6. writes dsh-run.json in the logs directory, which is what a caller waits for.
+   happened: a turn that ended without completing (unless
+   `DSH_RESTART_INCOMPLETE`), a configuration the model or dsh rejects, or a
+   stop someone asked for (SIGINT, SIGTERM);
+6. writes dsh-run.json in the logs directory, which is what a caller waits for,
+   also when the settings are rejected before dsh starts.
 
 Two layers keep an inference-service failure from ending the run. The provider
 route retries a failed model request for about 4.5 hours (`RETRY_POLICY`,
@@ -42,8 +44,11 @@ crashes, step 5 restarts it on the same Lead session: the Lead keeps its
 conversation and the repository, and is told that its teammates stopped. A run
 is not restarted because its last turn did not complete: headless exits 1 for a
 turn cut off at the output limit, for unsettled Team tasks and for an
-interrupted turn, and none of those is a failure a restart would fix. The time spent waiting counts against
-the time limit.
+interrupted turn, and none of those is a failure a restart would fix. A caller
+whose dsh cannot continue such turns itself (the turn-continuation plugin is on
+master from #25) and that wants the run to go on to the time limit sets
+`DSH_RESTART_INCOMPLETE=1`: an exit with no dsh error code is then resumed like
+a crash. The time spent waiting counts against the time limit.
 
 Every file the run used is copied to the logs directory: the task as
 task.txt, job.txt, cordis.patch.yml, dsh-revision and dsh-patches.txt.
@@ -59,7 +64,11 @@ passes the result in:
 - `DSH_RESUME_SESSION`: a session id the first attempt resumes with the job as
   its message, when the caller restored sessions of an earlier run into the
   logs directory.
-- `DSH_RECORD_EXTRA`: a JSON object merged into dsh-run.json.
+- `DSH_RECORD_EXTRA`: a JSON object added to dsh-run.json. A key the launcher
+  writes itself (`RECORD_FIELDS`) is rejected in setup, so a caller's field
+  cannot change what the run's status says.
+- `DSH_RESTART_INCOMPLETE` (`1` or unset): resume the Lead when a turn ended
+  without completing, as above.
 
 `harness_automation.py check` validates the same settings and the image without running
 anything and prints the patch layer and the job; `harness_automation.py patch` applies
@@ -129,7 +138,20 @@ LOGS_DIR = _path_env("DSH_LOGS_DIR", "/logs")
 MATERIALS_DIR = Path(os.environ["DSH_MATERIALS_DIR"]) if os.environ.get("DSH_MATERIALS_DIR") else None
 CWD = _path_env("DSH_CWD", str(WORK_DIR))
 RUN_JSON = LOGS_DIR / "dsh-run.json"
+# The keys of dsh-run.json the launcher writes; DSH_RECORD_EXTRA may not set them.
+RECORD_FIELDS = frozenset({
+    "status", "exit_code", "error", "elapsed_seconds", "time_limit_seconds", "commits", "model",
+    "delegation", "restarts", "attempts",
+})
 ASSIGNMENTS = ("", "push", "pull")
+# How each Agent Teams option is declared in the built package's config schema
+# (`assignment: z.union(['push', 'pull'])`, `leadTools: z.union([z.array(...)])`
+# on grow/6-lead-controls). Matching the declaration, not the bare word, keeps a
+# package that merely mentions "assignment" from passing as one that has it.
+OPTION_SCHEMAS = {
+    "assignment": re.compile(r"\bassignment\s*:\s*[\w$]+\.union\(\s*\[\s*[\"']push[\"']\s*,\s*[\"']pull[\"']"),
+    "leadTools": re.compile(r"\bleadTools\s*:\s*[\w$]+\.(?:union\(\s*\[\s*[\w$]+\.)?array\("),
+}
 # The message to the agent when the caller gives none (DSH_JOB). The task is
 # read from its file, so its text reaches the model verbatim instead of being
 # interpolated into argv.
@@ -241,6 +263,7 @@ class Config:
     extra_patch: str = ""
     resume_session: str = ""
     record_extra: dict | None = None
+    restart_incomplete: bool = False
 
 
 def _json_env(name: str) -> dict | None:
@@ -268,6 +291,12 @@ def load_config() -> Config:
         record_extra = _json_env("DSH_RECORD_EXTRA")
     except json.JSONDecodeError as e:
         raise ValueError(f"bad JSON setting: {e}") from e
+    reserved = sorted(RECORD_FIELDS & set(record_extra or {}))
+    if reserved:
+        raise ValueError(f"DSH_RECORD_EXTRA may not set the launcher's own fields: {', '.join(reserved)}")
+    restart_incomplete = os.environ.get("DSH_RESTART_INCOMPLETE", "").strip()
+    if restart_incomplete not in ("", "0", "1"):
+        raise ValueError(f"DSH_RESTART_INCOMPLETE must be 1 or unset, not {restart_incomplete!r}")
     if settlement and delegation != "agent-team":
         raise ValueError("DSH_SETTLEMENT follows the Agent Teams board; it needs DSH_DELEGATION=agent-team")
     lead_tools = tuple(t.strip() for t in os.environ.get("DSH_LEAD_TOOLS", "").split(",") if t.strip())
@@ -301,15 +330,17 @@ def load_config() -> Config:
         extra_patch=extra_patch,
         resume_session=os.environ.get("DSH_RESUME_SESSION", "").strip(),
         record_extra=record_extra,
+        restart_incomplete=restart_incomplete == "1",
     )
 
 
-def _package_mentions(package: str, word: str) -> bool:
-    """Whether the built experimental package names ``word`` anywhere in its lib/."""
+def _package_declares(package: str, option: str) -> bool:
+    """Whether the built experimental package's config schema declares ``option`` (`OPTION_SCHEMAS`)."""
     lib = DSH_ROOT / "packages" / "experimental" / package / "lib"
     if not lib.is_dir():
         return False
-    return any(word in p.read_text(encoding="utf-8", errors="replace") for p in lib.rglob("*.js"))
+    schema = OPTION_SCHEMAS[option]
+    return any(schema.search(p.read_text(encoding="utf-8", errors="replace")) for p in lib.rglob("*.js"))
 
 
 def unsupported(cfg: Config) -> list[str]:
@@ -323,9 +354,9 @@ def unsupported(cfg: Config) -> list[str]:
     problems = []
     if cfg.settlement and not (DSH_ROOT / "packages" / "experimental" / "agent-team-settlement").is_dir():
         problems.append(f"DSH_SETTLEMENT: dsh {revision} has no agent-team-settlement package")
-    if cfg.lead_tools and not _package_mentions("tool-agent-team", "leadTools"):
+    if cfg.lead_tools and not _package_declares("tool-agent-team", "leadTools"):
         problems.append(f"DSH_LEAD_TOOLS: tool-agent-team in dsh {revision} has no leadTools option")
-    if cfg.assignment and not _package_mentions("agent-team", "assignment"):
+    if cfg.assignment and not _package_declares("agent-team", "assignment"):
         problems.append(f"DSH_ASSIGNMENT: agent-team in dsh {revision} has no assignment option")
     return problems
 
@@ -529,6 +560,8 @@ def job_text(cfg: Config) -> str:
 
 
 def write_run_json(record: dict) -> None:
+    # A setup failure can come before the logs directory exists.
+    RUN_JSON.parent.mkdir(parents=True, exist_ok=True)
     tmp = RUN_JSON.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(record) + "\n", encoding="utf-8")
     tmp.replace(RUN_JSON)
@@ -559,11 +592,13 @@ def lead_session_id() -> str | None:
     return best[1] if best else None
 
 
-def resume_text(remaining_secs: int) -> str:
-    """The message a resumed Lead session gets."""
+def resume_text(remaining_secs: int, incomplete: bool = False) -> str:
+    """The message a resumed Lead session gets; `incomplete` when the last turn ended without completing."""
+    why = ("your last turn ended before the task was done" if incomplete
+           else "an interruption (an inference-service failure or a crash)")
     return (
-        "The harness process was restarted after an interruption (an inference-service failure or a "
-        "crash). Your conversation is intact, but every teammate you had has stopped, and work they "
+        f"The harness process was restarted after {why}. Your conversation is intact, but every "
+        "teammate you had has stopped, and work they "
         f"had not written to disk is lost; files and commits in {WORK_DIR} remain. Check the "
         "repository and your task list, start teammates again for unfinished work if that helps, and "
         f"continue the original task. About {remaining_secs // 60} minutes of the time limit remain; "
@@ -683,7 +718,10 @@ def run() -> int:
         prepare_home(cfg)
     except Exception as e:  # noqa: BLE001 -- any setup failure ends the run with a record
         print(f"harness_automation: setup failed: {e}", file=sys.stderr)
-        write_run_json({"status": "failed", "exit_code": 2, "error": f"setup: {e}"})
+        try:
+            write_run_json({"status": "failed", "exit_code": 2, "error": f"setup: {e}"})
+        except OSError as write_error:
+            print(f"harness_automation: cannot write {RUN_JSON}: {write_error}", file=sys.stderr)
         return 2
     print(patch_report(states), end="")
     print(f"harness_automation: provider={cfg.provider} model={cfg.model} effort={cfg.effort} delegation={cfg.delegation}")
@@ -698,14 +736,14 @@ def run() -> int:
     start = time.time()
     deadline = start + cfg.time_limit
     attempts: list[dict] = []
-    status, code, problem = "failed", 1, None
+    status, code, problem, incomplete = "failed", 1, None, False
     while True:
         remaining = int(deadline - time.time())
         # A later attempt resumes the Lead after a crash; the first resumes the
         # session a caller restored (DSH_RESUME_SESSION), with the job as its message.
         session = lead_session_id() if attempts else (cfg.resume_session or None)
         if session:
-            args = ["--session-id", session, resume_text(remaining) if attempts else job]
+            args = ["--session-id", session, resume_text(remaining, incomplete) if attempts else job]
         else:
             args = [job]
         offset = stderr_path.stat().st_size
@@ -722,6 +760,11 @@ def run() -> int:
         # clock tells the time limit from a crash.
         timed_out = code in (124, 137) and time.time() - attempt_start >= remaining - 5
         retry = None if code == 0 or timed_out or missing or code in STOP_EXITS else restartable(code, text)
+        # A turn that ended without completing names no dsh error code.
+        incomplete = (retry is None and cfg.restart_incomplete and code != 0 and not timed_out
+                      and not missing and code not in STOP_EXITS and last_error_code(text) is None)
+        if incomplete:
+            retry = f"turn did not complete ({ending(code, text)})"
         if missing:
             status, problem = "failed", f"setup: {missing}"
         elif timed_out:
@@ -789,7 +832,8 @@ def check() -> int:
         cfg = None
     if cfg is not None:
         print(f"settings: provider={cfg.provider} model={cfg.model} effort={cfg.effort} "
-              f"delegation={cfg.delegation} time_limit={cfg.time_limit}s key={cfg.api_key_env} (set)")
+              f"delegation={cfg.delegation} time_limit={cfg.time_limit}s key={cfg.api_key_env} (set)"
+              + (" restart_incomplete=1" if cfg.restart_incomplete else ""))
         print("── cordis.patch.yml ──")
         problems += [f"settings: {p}" for p in unsupported(cfg)]
         print(patch_layer(cfg, DSH_HOME), end="")

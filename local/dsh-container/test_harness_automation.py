@@ -59,6 +59,10 @@ class Runs(unittest.TestCase):
         os.environ.update({"TIME_LIMIT_SECS": str(time_limit), "DSH_MODEL": "m", "DSH_DELEGATION": "none",
                            "OPENROUTER_API_KEY": "k", "DSH_SCRIPT": str(tmp / "script"),
                            "DSH_ARGS": str(tmp / "args"), "PATH": f"{tmp / 'bin'}:{os.environ['PATH']}", **settings})
+        if os.environ.pop("DSH_LOGS_DIR_MISSING", None):
+            (tmp / "logs").rmdir()
+            ha.LOGS_DIR = ha.RUN_JSON.parent.parent / "not-yet" / "logs"
+            ha.RUN_JSON = ha.LOGS_DIR / "dsh-run.json"
         self.assertEqual(ha.run(), expect)
         record = json.loads(ha.RUN_JSON.read_text())
         record["starts"] = int((tmp / "script.n").read_text()) if (tmp / "script.n").exists() else 0
@@ -169,22 +173,55 @@ class Runs(unittest.TestCase):
         self.assertEqual((record["status"], record["starts"]), ("failed", 0))
         self.assertIn("DSH_LEAD_TOOLS: tool-agent-team", record["error"])
         self.assertIn("DSH_ASSIGNMENT: agent-team", record["error"])
-        # A dsh that has both.
-        for package, word in (("tool-agent-team", "leadTools"), ("agent-team", "assignment")):
-            lib = self.tmp / "dsh" / "packages" / "experimental" / package / "lib"
-            lib.mkdir(parents=True)
-            (lib / "index.js").write_text(f"config.{word}\n")
-        ha_root = ha.DSH_ROOT
         layer = ha.patch_layer(ha.Config(3600, "m", "openrouter", "high", "K", "agent-team", None, None, None,
                                          lead_tools=("read", "grep"), assignment="pull"), self.tmp / "home")
         self.assertIn('        leadTools: ["read", "grep"]\n', layer)
         self.assertIn("        assignment: pull\n    - id: tool-agent-team\n", layer)
+        cfg = ha.Config(3600, "m", "openrouter", "high", "K", "agent-team", None, None, None,
+                        lead_tools=("read",), assignment="pull")
+        ha_root = ha.DSH_ROOT
         ha.DSH_ROOT = self.tmp / "dsh"
         try:
-            self.assertEqual(ha.unsupported(ha.Config(3600, "m", "openrouter", "high", "K", "agent-team", None, None,
-                                                      None, lead_tools=("read",), assignment="pull")), [])
+            # A dsh whose packages only mention the words, as code and comments often do, has neither.
+            self.write_lib("tool-agent-team", "// the Lead keeps leadTools\nconst assignment = task.owner;\n")
+            self.write_lib("agent-team", "const assignment = pickMember(task); // config.leadTools\n")
+            self.assertEqual(len(ha.unsupported(cfg)), 2)
+            # A dsh that declares both in its config schemas, as the build writes them.
+            self.write_lib("tool-agent-team", "\tleadTools: z.union([z.array(z.string())])\n")
+            self.write_lib("agent-team", '\t\tassignment: z$1.union(["push", "pull"])\n')
+            self.assertEqual(ha.unsupported(cfg), [])
         finally:
             ha.DSH_ROOT = ha_root
+
+    def write_lib(self, package: str, text: str) -> None:
+        lib = self.tmp / "dsh" / "packages" / "experimental" / package / "lib"
+        lib.mkdir(parents=True, exist_ok=True)
+        (lib / "index.js").write_text(text)
+
+    def test_a_setup_failure_is_recorded_when_the_logs_directory_does_not_exist_yet(self):
+        record = self.run_with("0", expect=2, DSH_DELEGATION="nobody",
+                               DSH_LOGS_DIR_MISSING="1")  # see run_with: the logs directory is removed first
+        self.assertEqual((record["status"], record["starts"]), ("failed", 0))
+        self.assertIn("unknown DSH_DELEGATION", record["error"])
+
+    def test_a_callers_record_fields_cannot_set_the_launchers_own(self):
+        record = self.run_with("0", expect=2, DSH_RECORD_EXTRA='{"status": "completed", "note": 1}')
+        self.assertEqual((record["status"], record["starts"]), ("failed", 0))
+        self.assertIn("DSH_RECORD_EXTRA may not set the launcher's own fields: status", record["error"])
+
+    def test_restart_incomplete_resumes_a_turn_that_did_not_complete(self):
+        record = self.run_with("1|dsh: turn ended: max-tokens", "1", "1|dsh: UNSUPPORTED_REASONING_EFFORT: no",
+                               DSH_RESTART_INCOMPLETE="1")
+        # Two incomplete turns are resumed; a code no restart fixes still ends the run.
+        self.assertEqual((record["status"], record["starts"], record["error"]),
+                         ("failed", 3, "UNSUPPORTED_REASONING_EFFORT"))
+        self.assertEqual([a["error"] for a in record["attempts"]][:2],
+                         ["turn did not complete (turn ended: max-tokens)",
+                          "turn did not complete (dsh exited 1 without a completed turn)"])
+        # A stop someone asked for is still not restarted.
+        record = self.run_with("130", "0", DSH_RESTART_INCOMPLETE="1")
+        self.assertEqual((record["status"], record["starts"]), ("stopped", 1))
+        self.assertEqual(self.run_with("0", expect=2, DSH_RESTART_INCOMPLETE="yes")["status"], "failed")
 
 
 if __name__ == "__main__":
