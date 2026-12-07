@@ -27,6 +27,19 @@ import { teamProjectionDefinition } from '../src/projection.ts'
 import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot, TeamTaskView } from '../src/index.ts'
 import { TestSessionQuery } from './test-session-query.ts'
 
+/** A test may hold a write through `node:fs/promises` open, such as a retained copy under the artifact root. */
+const writes = vi.hoisted(() => ({ hold: undefined as (() => Promise<void>) | undefined }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    writeFile: async (...args: Parameters<typeof actual.writeFile>): Promise<void> => {
+      await writes.hold?.()
+      await actual.writeFile(...args)
+    },
+  }
+})
+
 const SIGNAL = new AbortController().signal
 const roots: string[] = []
 
@@ -2916,6 +2929,41 @@ describe('Artifact contracts', () => {
     expect(reads).not.toHaveBeenCalled()
     expect((await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })).status)
       .toBe('completed')
+  })
+
+  it('names the superseded copy that the previous completion is still writing', async () => {
+    const dir = workspace()
+    const artifactRoot = join(workspace(), 'retained')
+    const { ctx, lead } = await setup([], { artifactRoot }, dir)
+    const first = await ctx.agentTeams.createTask(lead, { subject: 'first', description: 'first', outputs: [{ path: 'a.txt', kind: 'file' }] })
+    const second = await ctx.agentTeams.createTask(lead, { subject: 'second', description: 'second', outputs: [{ path: 'b.txt', kind: 'file' }] })
+    const firstClaim = await ctx.agentTeams.updateTask(lead, { taskId: first.id, expectedRevision: first.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'first')
+    // While the first completion's copy is being written, the second task takes a.txt and completes.
+    let secondDone: Promise<TeamTaskView> | undefined
+    writes.hold = async () => {
+      writes.hold = undefined
+      secondDone = (async () => {
+        const edited = await ctx.agentTeams.updateTask(lead, {
+          taskId: second.id, expectedRevision: second.revision, action: 'edit', outputs: [{ path: 'a.txt', kind: 'file' }],
+        })
+        const claimed = await ctx.agentTeams.updateTask(lead, { taskId: second.id, expectedRevision: edited.revision, action: 'claim' })
+        writeFileSync(join(dir, 'a.txt'), 'later')
+        return await ctx.agentTeams.updateTask(lead, { taskId: second.id, expectedRevision: claimed.revision, action: 'complete' })
+      })()
+      // Settling the second completion waits for this copy, so it cannot finish first.
+      await Promise.race([secondDone, new Promise(resolve => setTimeout(resolve, 300))])
+    }
+    try {
+      const firstDone = await ctx.agentTeams.updateTask(lead, { taskId: first.id, expectedRevision: firstClaim.revision, action: 'complete' })
+      const kept = `lead/${first.id}/${firstDone.revision}/a.txt`
+      expect((await secondDone!).artifacts).toEqual([{
+        path: 'a.txt', bytes: 5, sha256: sha('later'), version: 2, supersedes: { task: first.id, sha256: sha('first') }, previousVersion: kept,
+      }])
+      expect(readFileSync(join(artifactRoot, kept), 'utf8')).toBe('first')
+    } finally {
+      writes.hold = undefined
+    }
   })
 
   it('keeps a completion when its retained copy cannot be written', async () => {

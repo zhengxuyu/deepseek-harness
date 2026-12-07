@@ -173,6 +173,14 @@ function uncheckable(): never {
 /** No early inspection: the transaction reads the outputs itself. */
 const NOT_INSPECTED: EarlyInspection = {}
 
+/** A settlement whose retained copy holds back later settlements of the same Lead until `release` runs. */
+interface HeldSettlement extends OutputSettlement {
+  readonly release: () => void
+}
+
+/** The settlement of a task that declares no outputs: nothing to record, copy, or wait for. */
+const NOTHING_TO_RETAIN: HeldSettlement = { artifacts: [], retain: async () => {}, release: () => {} }
+
 /** Owns Team task limits, authorization, transitions, and derived views. */
 export class TeamTaskBoard {
   /**
@@ -181,6 +189,9 @@ export class TeamTaskBoard {
    * deployment that started the run decides what it must produce.
    */
   private readonly harnessOutputs = new Set<TeamTaskId>()
+
+  /** Per Lead, the copies under the artifact root that committed completions are still writing. */
+  private readonly retaining = new Map<SessionId, Promise<void>>()
 
   /**
    * @param journal - authoritative Lead-log transaction owner.
@@ -243,13 +254,17 @@ export class TeamTaskBoard {
    */
   async completeRun(root: Agent, id: TeamTaskId, ownerId: SessionId): Promise<TeamTaskView> {
     const early = await this.inspectEarly(root, id)
-    let settlement: OutputSettlement | undefined
-    const view = await this.transition(root, id, ownerId, async (current, state) => {
-      settlement = await this.settle(root, state, current, early)
-      return completed(current, settlement.artifacts)
-    })
-    await this.retain(view.id, settlement)
-    return view
+    let settlement: HeldSettlement | undefined
+    try {
+      const view = await this.transition(root, id, ownerId, async (current, state) => {
+        settlement = await this.settle(root, state, current, early)
+        return completed(current, settlement.artifacts)
+      })
+      await this.retain(view.id, settlement)
+      return view
+    } finally {
+      settlement?.release()
+    }
   }
 
   /**
@@ -359,8 +374,8 @@ export class TeamTaskBoard {
     // which every Team operation queues behind; the transaction reuses the
     // inspection while the task is still at the revision it was made for.
     const early = request.action === 'complete' ? await this.inspectEarly(root, request.taskId, request.expectedRevision) : NOT_INSPECTED
-    let settlement: OutputSettlement | undefined
-    const update = await this.journal.transact(root.id, async (): Promise<TeamTaskUpdate> => {
+    let settlement: HeldSettlement | undefined
+    const committing = this.journal.transact(root.id, async (): Promise<TeamTaskUpdate> => {
       const state = this.journal.state(root)
       const current = state.tasks.find(task => task.id === request.taskId)
       if (current === undefined) throw new TeamError(`team task "${request.taskId}" not found`, 'TEAM_TASK_NOT_FOUND')
@@ -495,8 +510,13 @@ export class TeamTaskBoard {
       const ownerName = this.ownerName(root, state, ownerId)
       return { view, displaced: { ownerId, ownerName, idle, action, ...reason === undefined ? {} : { reason } } }
     })
-    await this.retain(update.view.id, settlement)
-    return update
+    try {
+      const update = await committing
+      await this.retain(update.view.id, settlement)
+      return update
+    } finally {
+      settlement?.release()
+    }
   }
 
   /**
@@ -529,16 +549,34 @@ export class TeamTaskBoard {
    * the Lead transaction; the early inspection is reused when the task is
    * still at its revision, and the files are read again otherwise.
    */
-  private async settle(root: Agent, state: TeamState, task: TeamTaskSnapshot, early: EarlyInspection): Promise<OutputSettlement> {
-    if (task.outputs === undefined || task.outputs.length === 0) return { artifacts: [], retain: async () => {} }
+  private async settle(root: Agent, state: TeamState, task: TeamTaskSnapshot, early: EarlyInspection): Promise<HeldSettlement> {
+    if (task.outputs === undefined || task.outputs.length === 0) return NOTHING_TO_RETAIN
     const inspection = early.revision === task.revision ? early.inspection : await this.inspect(root, task.outputs)
-    return await settleOutputs({
+    // A completion committed just before this one may still be writing the copy
+    // `previousVersion` would name; settling waits for it rather than omit it.
+    await this.retaining.get(root.id)
+    const settlement = await settleOutputs({
       task,
       inspection: inspection ?? uncheckable(),
       teamId: TeamId(root.id),
       completed: state.tasks.filter(candidate => candidate.status === 'completed' && candidate.id !== task.id),
       artifactRoot: this.host.artifactRoot,
     })
+    return { ...settlement, release: this.holdRetention(root.id) }
+  }
+
+  /**
+   * Mark a copy under the artifact root as in progress for one Lead until the
+   * returned release runs, which the caller does once the copy is written or
+   * the completion was not committed. Settlements run in the Lead transaction
+   * and each waits for the hold before taking its own, so a Lead holds at most
+   * one at a time.
+   */
+  private holdRetention(rootId: SessionId): () => void {
+    let release!: () => void
+    const written = new Promise<void>((resolve) => { release = resolve })
+    this.retaining.set(rootId, written.then(() => { this.retaining.delete(rootId) }))
+    return release
   }
 
   /** Copy a committed completion's outputs under the artifact root; the completion stands when the copy fails. */
