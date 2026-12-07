@@ -166,7 +166,13 @@ export interface TaskArtifact {
   readonly path: string
   readonly bytes: number
   readonly sha256: string
-  /** The earlier completed task whose artifact at this path this one replaced, when the content differs. */
+  /**
+   * This artifact's place among the completed artifacts at its path: one more
+   * than the highest version the board's completed tasks held there when it
+   * completed. It orders the versions of a path by completion.
+   */
+  readonly version: number
+  /** The completed task holding the highest version at this path when this one completed, when the content differs. */
   readonly supersedes?: { readonly task: TeamTaskId; readonly sha256: string }
   /** Path of the retained previous version relative to `artifactRoot`, when that copy exists. */
   readonly previousVersion?: string
@@ -379,9 +385,11 @@ export interface Config {
   readonly trackSubagentRuns?: boolean
   /**
    * Absolute harness-local directory under which every completed output is
-   * retained as `<team>/<task>/<path>`, so a later task that overwrites the
-   * same path leaves the previous version and its diff recoverable. Absent
-   * means outputs are hashed but not retained.
+   * retained as `<team>/<task>/<revision>/<path>`, written after the
+   * completion is committed, so a later task that overwrites the same path,
+   * or the same task completing again after a reopen, leaves the previous
+   * version and its diff recoverable. Absent means outputs are hashed but not
+   * retained.
    */
   readonly artifactRoot?: string
   /**

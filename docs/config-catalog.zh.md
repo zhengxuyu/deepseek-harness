@@ -755,9 +755,11 @@ export interface Config {
   readonly trackSubagentRuns?: boolean
   /**
    * Absolute harness-local directory under which every completed output is
-   * retained as `<team>/<task>/<path>`, so a later task that overwrites the
-   * same path leaves the previous version and its diff recoverable. Absent
-   * means outputs are hashed but not retained.
+   * retained as `<team>/<task>/<revision>/<path>`, written after the
+   * completion is committed, so a later task that overwrites the same path,
+   * or the same task completing again after a reopen, leaves the previous
+   * version and its diff recoverable. Absent means outputs are hashed but not
+   * retained.
    */
   readonly artifactRoot?: string
   /**
@@ -768,7 +770,7 @@ export interface Config {
 }
 ```
 
-来源： [`packages/experimental/agent-team/src/types.ts:363`](../packages/experimental/agent-team/src/types.ts)
+来源： [`packages/experimental/agent-team/src/types.ts:369`](../packages/experimental/agent-team/src/types.ts)
 
 <a id="deepseek-aidsh-experimental-agent-team-settlement"></a>
 

@@ -141,6 +141,7 @@ export class TeamService extends TypertRemoteService {
       fs: () => ctx.get('fs'),
       artifactRoot: this.config.artifactRoot,
       maxOutputBytes: this.config.maxOutputBytes,
+      warn: (message) => { this.ctx.logger.warn(message) },
     })
 
     ctx.on('session/event', (session, event) => {

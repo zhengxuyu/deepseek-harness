@@ -103,6 +103,7 @@ const taskArtifactSchema = z.object({
   path: z.string().min(1),
   bytes: nonNegativeSafeInteger,
   sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  version: positiveSafeInteger,
   supersedes: z.object({ task: teamTaskIdSchema, sha256: z.string().regex(/^[0-9a-f]{64}$/u) }).strict().optional(),
   previousVersion: z.string().min(1).optional(),
 }).strict()

@@ -6,7 +6,7 @@
       "kind": "event",
       "event": "team/task",
       "surface": false,
-      "digest": "2ec38aab48aedd826f356fd89275ed1a525bb9a915c4df0af3e55cef86c87d06",
+      "digest": "b6af239e3ffc041f6f208df2ffc5bb7dad8010148e2bbd9e0e7d2d4e73408bc7",
       "schema": {
         "root": 0,
         "nodes": [
@@ -289,6 +289,11 @@
                 "name": "supersedes",
                 "type": 18,
                 "optional": true
+              },
+              {
+                "name": "version",
+                "type": 6,
+                "optional": false
               }
             ],
             "indices": []

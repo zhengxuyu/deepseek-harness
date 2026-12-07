@@ -91,6 +91,7 @@ const TASK_ARTIFACT_SCHEMA = {
     path: { type: 'string', required: true },
     bytes: { type: 'integer', required: true },
     sha256: { type: 'string', required: true },
+    version: { type: 'integer', required: true },
     supersedes: {
       type: 'object',
       additionalProperties: false,

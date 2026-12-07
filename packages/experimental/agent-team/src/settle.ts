@@ -3,29 +3,62 @@
  * shape by kind, JSON schema validity, and the standalone rule for a Python
  * entry file. A claimed completion whose declared outputs are not on disk is
  * refused, naming what is missing, so `completed` means the artifacts exist.
+ *
+ * The check is split so the board can keep file I/O out of its transaction:
+ * {@link inspectOutputs} reads and hashes the files, {@link settleOutputs}
+ * turns an inspection into artifact records against the board inside the
+ * transaction, and the returned `retain` copies the accepted bytes under the
+ * artifact root once the completion is committed.
  */
 
 import { createHash } from 'node:crypto'
 import { access, mkdir, writeFile } from 'node:fs/promises'
-import { join, posix } from 'node:path'
+import { dirname, join, posix } from 'node:path'
 import type { FileSystem, FsInfo, FsTarget } from '@deepseek-ai/dsh-fs'
 import { assertSupportedJsonSchema, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { errorMessage, TeamError } from './error.ts'
-import type { ArtifactContract, TaskArtifact, TeamId, TeamTaskId, TeamTaskSnapshot } from './types.ts'
+import type { ArtifactContract, TaskArtifact, TeamId, TeamTaskSnapshot } from './types.ts'
 
-/** What the check needs besides the task: the workspace and the retained-history root. */
-export interface OutputCheckContext {
+/** What reading the declared outputs needs: the workspace and the read limit. */
+export interface OutputInspectionContext {
   readonly fs: FileSystem
-  /** The completing task; its non-optional outputs must all be acceptable. */
-  readonly task: TeamTaskSnapshot
+  /** The declared outputs to read. */
+  readonly outputs: readonly ArtifactContract[]
   /** Workspace the contract paths are relative to; absent resolves against the filesystem's own base. */
   readonly cwd: string | undefined
+  /** Largest output the check reads; a larger file is refused, and a backend that reports no size is read up to it. */
+  readonly maxOutputBytes: number
+}
+
+/** One output that passed its check, with the bytes that were checked. */
+export interface AcceptedOutput {
+  readonly path: string
+  readonly bytes: Uint8Array
+  readonly sha256: string
+}
+
+/** The result of reading every declared output: what passed, and why each non-optional failure failed. */
+export interface OutputInspection {
+  readonly accepted: readonly AcceptedOutput[]
+  readonly failures: readonly string[]
+}
+
+/** What turning an inspection into artifact records needs from the board. */
+export interface OutputSettlementContext {
+  /** The completing task, at the revision it has before completing. */
+  readonly task: TeamTaskSnapshot
+  readonly inspection: OutputInspection
   readonly teamId: TeamId
   /** Completed tasks whose artifacts an output at the same path may supersede. */
   readonly completed: readonly TeamTaskSnapshot[]
   readonly artifactRoot: string | undefined
-  /** Largest output the check reads; a larger file is refused, and a backend that reports no size is read up to it. */
-  readonly maxOutputBytes: number
+}
+
+/** The artifacts to record, and the copy to make under the artifact root after the completion is committed. */
+export interface OutputSettlement {
+  readonly artifacts: TaskArtifact[]
+  /** Copy the accepted bytes under the artifact root; a no-op without one. */
+  readonly retain: () => Promise<void>
 }
 
 const PNG = [0x89, 0x50, 0x4e, 0x47]
@@ -77,11 +110,11 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** Check one contract; returns the failure text, or the artifact record when the output is acceptable. */
-async function checkOne(
-  context: OutputCheckContext,
+/** Check one contract; returns the failure text, or the checked bytes when the output is acceptable. */
+async function inspectOne(
+  context: OutputInspectionContext,
   contract: ArtifactContract,
-): Promise<{ failure: string } | { artifact: TaskArtifact }> {
+): Promise<{ failure: string } | { accepted: AcceptedOutput }> {
   const { fs, cwd } = context
   const target: FsTarget = await fs.resolve(contract.path, cwd === undefined ? {} : { cwd })
   const info: FsInfo | undefined = await fs.stat(target)
@@ -153,68 +186,90 @@ async function checkOne(
       return { failure: `${contract.path}: unknown output kind` }
   }
   const sha256 = createHash('sha256').update(bytes).digest('hex')
-  const artifact: TaskArtifact = { path: contract.path, bytes: bytes.length, sha256 }
-  const previous = context.completed
-    .flatMap(task => (task.artifacts ?? [])
-      .filter(item => item.path === contract.path)
-      .map(item => ({ task: task.id, sha256: item.sha256 })))
-    .at(-1)
-  const supersedes = previous !== undefined && previous.sha256 !== sha256 ? previous : undefined
-  const retained = await retain(context, contract.path, bytes, supersedes?.task)
-  return {
-    artifact: {
-      ...artifact,
-      ...supersedes === undefined ? {} : { supersedes },
-      ...retained === undefined ? {} : { previousVersion: retained },
-    },
-  }
+  return { accepted: { path: contract.path, bytes, sha256 } }
+}
+
+/** Where a task's completed revision keeps a retained output, relative to the artifact root. */
+function retainedPath(teamId: TeamId, task: TeamTaskSnapshot['id'], revision: number, path: string): string {
+  return posix.join(safeSegment(teamId), safeSegment(task), String(revision), path)
 }
 
 /**
- * Keep this version under the artifact root and return the retained path of
- * the superseded task's version, relative to that root, when both retention
- * and that copy exist.
+ * Read every declared output and check it against its contract. Touches only
+ * the workspace, so the board runs it outside its transaction.
+ * @param context - the filesystem, workspace, declared outputs, and read limit.
+ * @returns the accepted outputs, and a failure per unacceptable non-optional one.
  */
-async function retain(
-  context: OutputCheckContext,
-  path: string,
-  bytes: Uint8Array,
-  supersededTask: TeamTaskId | undefined,
-): Promise<string | undefined> {
-  if (context.artifactRoot === undefined) return undefined
-  const team = safeSegment(context.teamId)
-  const current = join(context.artifactRoot, team, safeSegment(context.task.id), path)
-  await mkdir(join(current, '..'), { recursive: true })
-  await writeFile(current, bytes)
-  if (supersededTask === undefined) return undefined
-  const previous = posix.join(team, safeSegment(supersededTask), path)
-  return (await exists(join(context.artifactRoot, previous))) ? previous : undefined
-}
-
-/**
- * Check every declared output of a task about to complete.
- * @param context - the completing task, filesystem, workspace, retention root, and the completed tasks it may supersede.
- * @returns the artifact record per acceptable output, optional absent ones omitted.
- * @throws TeamError `TEAM_TASK_OUTPUT_MISSING` naming every unacceptable output.
- */
-export async function checkOutputs(context: OutputCheckContext): Promise<TaskArtifact[]> {
-  const { task } = context
-  const artifacts: TaskArtifact[] = []
+export async function inspectOutputs(context: OutputInspectionContext): Promise<OutputInspection> {
+  const accepted: AcceptedOutput[] = []
   const failures: string[] = []
-  /* v8 ignore next -- the board calls this only for a task with declared outputs. */
-  for (const contract of task.outputs ?? []) {
-    const result = await checkOne(context, contract)
-    if ('artifact' in result) {
-      artifacts.push(result.artifact)
+  for (const contract of context.outputs) {
+    const result = await inspectOne(context, contract)
+    if ('accepted' in result) {
+      accepted.push(result.accepted)
     } else if (contract.optional !== true) {
       failures.push(result.failure)
     }
   }
-  if (failures.length > 0) {
+  return { accepted, failures }
+}
+
+/**
+ * Turn an inspection into the artifacts a completion records. Each artifact
+ * takes the next version of its path among the board's completed artifacts;
+ * it supersedes the highest one when the content differs, so the order is the
+ * order of completion, not of task creation. A version stays retained under
+ * `<team>/<task>/<revision>/<path>`, which no later completion overwrites.
+ * @param context - the completing task, its inspection, the completed tasks, and the retention root.
+ * @returns the artifact records, and the copy to make once the completion is committed.
+ * @throws TeamError `TEAM_TASK_OUTPUT_MISSING` naming every unacceptable output.
+ */
+export async function settleOutputs(context: OutputSettlementContext): Promise<OutputSettlement> {
+  const { task, inspection, teamId, artifactRoot } = context
+  if (inspection.failures.length > 0) {
     throw new TeamError(
-      `team task "${task.id}" cannot complete: ${failures.join('; ')}`,
+      `team task "${task.id}" cannot complete: ${inspection.failures.join('; ')}`,
       'TEAM_TASK_OUTPUT_MISSING',
     )
   }
-  return artifacts
+  const revision = task.revision + 1
+  const artifacts: TaskArtifact[] = []
+  for (const output of inspection.accepted) {
+    let latest: { task: TeamTaskSnapshot; artifact: TaskArtifact } | undefined
+    for (const candidate of context.completed) {
+      for (const artifact of candidate.artifacts ?? []) {
+        if (artifact.path === output.path && (latest === undefined || artifact.version > latest.artifact.version)) {
+          latest = { task: candidate, artifact }
+        }
+      }
+    }
+    const version = (latest?.artifact.version ?? 0) + 1
+    const replaced = latest !== undefined && latest.artifact.sha256 !== output.sha256 ? latest : undefined
+    const supersedes = replaced === undefined ? undefined : { task: replaced.task.id, sha256: replaced.artifact.sha256 }
+    let previousVersion: string | undefined
+    if (replaced !== undefined && artifactRoot !== undefined) {
+      // A completed task's revision is the one it completed at: it cannot change until the task leaves `completed`.
+      const previous = retainedPath(teamId, replaced.task.id, replaced.task.revision, output.path)
+      if (await exists(join(artifactRoot, previous))) previousVersion = previous
+    }
+    artifacts.push({
+      path: output.path,
+      bytes: output.bytes.length,
+      sha256: output.sha256,
+      version,
+      ...supersedes === undefined ? {} : { supersedes },
+      ...previousVersion === undefined ? {} : { previousVersion },
+    })
+  }
+  return {
+    artifacts,
+    async retain() {
+      if (artifactRoot === undefined) return
+      for (const output of inspection.accepted) {
+        const target = join(artifactRoot, retainedPath(teamId, task.id, revision, output.path))
+        await mkdir(dirname(target), { recursive: true })
+        await writeFile(target, output.bytes)
+      }
+    },
+  }
 }

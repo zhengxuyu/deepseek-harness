@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
@@ -24,7 +24,7 @@ import TeamService, { TeamError, TeamId, TeamMessageId, TeamTaskId } from '../sr
 import { pythonImports } from '../src/settle.ts'
 import { TeamRuntimeLifecycle } from '../src/lifecycle.ts'
 import { teamProjectionDefinition } from '../src/projection.ts'
-import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot } from '../src/index.ts'
+import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot, TeamTaskView } from '../src/index.ts'
 import { TestSessionQuery } from './test-session-query.ts'
 
 const SIGNAL = new AbortController().signal
@@ -2817,13 +2817,13 @@ describe('Artifact contracts', () => {
     const completed = await complete()
     expect(completed.status).toBe('completed')
     expect(completed.artifacts).toEqual([
-      { path: 'out/a.json', bytes: 7, sha256: sha('{"x":1}') },
-      { path: 'data.csv', bytes: 8, sha256: sha('a,b\n1,2\n') },
-      { path: 'arr.npy', bytes: 8, sha256: createHash('sha256').update(Buffer.from([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 1, 0])).digest('hex') },
-      { path: 'fig.png', bytes: 6, sha256: createHash('sha256').update(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])).digest('hex') },
-      { path: 'entry.py', bytes: 31, sha256: sha('import os\nimport json\nprint(1)\n') },
-      { path: 'plain.bin', bytes: 1, sha256: sha('x') },
-      { path: 'out/b.json', bytes: 2, sha256: sha('{}') },
+      { path: 'out/a.json', bytes: 7, sha256: sha('{"x":1}'), version: 1 },
+      { path: 'data.csv', bytes: 8, sha256: sha('a,b\n1,2\n'), version: 1 },
+      { path: 'arr.npy', bytes: 8, sha256: createHash('sha256').update(Buffer.from([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 1, 0])).digest('hex'), version: 1 },
+      { path: 'fig.png', bytes: 6, sha256: createHash('sha256').update(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])).digest('hex'), version: 1 },
+      { path: 'entry.py', bytes: 31, sha256: sha('import os\nimport json\nprint(1)\n'), version: 1 },
+      { path: 'plain.bin', bytes: 1, sha256: sha('x'), version: 1 },
+      { path: 'out/b.json', bytes: 2, sha256: sha('{}'), version: 1 },
     ])
     expect(durable(lead).tasks[0]?.artifacts).toEqual(completed.artifacts)
     const reopened = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: completed.revision, action: 'reopen' })
@@ -2831,7 +2831,7 @@ describe('Artifact contracts', () => {
     expect(durable(lead).tasks[0]).not.toHaveProperty('artifacts')
   })
 
-  it('records supersession and retains the previous version under the artifact root', async () => {
+  it('records supersession in completion order and retains each completed revision under the artifact root', async () => {
     const dir = workspace()
     const artifactRoot = join(workspace(), 'retained')
     // The Lead records no cwd here, so paths resolve against the filesystem's own base.
@@ -2840,38 +2840,124 @@ describe('Artifact contracts', () => {
     const bare = await ctx.agentTeams.createTask(lead, { subject: 'bare', description: 'bare' })
     const bareClaim = await ctx.agentTeams.updateTask(lead, { taskId: bare.id, expectedRevision: bare.revision, action: 'claim' })
     await ctx.agentTeams.updateTask(lead, { taskId: bare.id, expectedRevision: bareClaim.revision, action: 'complete' })
-    const produce = async (subject: string, content: string) => {
-      const task = await ctx.agentTeams.createTask(lead, { subject, description: subject, outputs: [{ path: 'r.py', kind: 'python' }] })
-      const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    const claim = async (task: TeamTaskView) =>
+      await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    const create = async (subject: string) =>
+      await claim(await ctx.agentTeams.createTask(lead, { subject, description: subject, outputs: [{ path: 'r.py', kind: 'python' }] }))
+    const complete = async (claimed: TeamTaskView, content: string) => {
       writeFileSync(join(dir, 'r.py'), content)
-      return ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+      return await ctx.agentTeams.updateTask(lead, { taskId: claimed.id, expectedRevision: claimed.revision, action: 'complete' })
     }
+    const kept = (task: TeamTaskView) => `lead/${task.id}/${task.revision}/r.py`
     const one = 'import os\n'
     const two = 'import sys\n'
     const three = 'import json\n'
-    const record = (content: string) => ({ path: 'r.py', bytes: content.length, sha256: sha(content) })
-    const first = await produce('first', one)
-    expect(first.artifacts).toEqual([record(one)])
-    const retainedFirst = join(artifactRoot, 'lead', first.id, 'r.py')
-    expect(readFileSync(retainedFirst, 'utf8')).toBe(one)
+    const four = 'import re\n'
+    const record = (content: string, version: number) => ({ path: 'r.py', bytes: content.length, sha256: sha(content), version })
 
-    const same = await produce('same', one)
-    expect(same.artifacts).toEqual([record(one)])
-
-    const second = await produce('second', two)
-    expect(second.artifacts).toEqual([{
-      ...record(two),
-      supersedes: { task: same.id, sha256: sha(one) },
-      previousVersion: `lead/${same.id}/r.py`,
+    // Created first, completed second: the later completion is the newer version. Two live
+    // tasks cannot declare one path, so the earlier task takes r.py once the later one completed.
+    const pending = await ctx.agentTeams.createTask(lead, { subject: 'early', description: 'early', outputs: [{ path: 'other.py', kind: 'python' }] })
+    const late = await create('late')
+    const lateDone = await complete(late, one)
+    expect(lateDone.artifacts).toEqual([record(one, 1)])
+    expect(readFileSync(join(artifactRoot, kept(lateDone)), 'utf8')).toBe(one)
+    const early = await claim(await ctx.agentTeams.updateTask(lead, {
+      taskId: pending.id, expectedRevision: pending.revision, action: 'edit', outputs: [{ path: 'r.py', kind: 'python' }],
+    }))
+    expect(early.id < late.id).toBe(true)
+    const earlyDone = await complete(early, two)
+    expect(earlyDone.artifacts).toEqual([{
+      ...record(two, 2), supersedes: { task: late.id, sha256: sha(one) }, previousVersion: kept(lateDone),
     }])
-    expect(readFileSync(join(artifactRoot, second.artifacts![0]!.previousVersion!), 'utf8')).toBe(one)
-    expect(readFileSync(join(dir, 'r.py'), 'utf8')).toBe(two)
+    // The next completion supersedes the latest version, not the last-created task.
+    const third = await complete(await create('third'), three)
+    expect(third.artifacts).toEqual([{
+      ...record(three, 3), supersedes: { task: early.id, sha256: sha(two) }, previousVersion: kept(earlyDone),
+    }])
+    // Unchanged content takes a version but supersedes nothing.
+    const same = await complete(await create('same'), three)
+    expect(same.artifacts).toEqual([record(three, 4)])
+
+    // Completing a superseded task again keeps its earlier copy: each revision is retained apart.
+    const reopened = await ctx.agentTeams.updateTask(lead, { taskId: early.id, expectedRevision: earlyDone.revision, action: 'reopen' })
+    const reclaimed = await ctx.agentTeams.updateTask(lead, { taskId: early.id, expectedRevision: reopened.revision, action: 'claim' })
+    const redone = await complete(reclaimed, four)
+    expect(redone.artifacts).toEqual([{
+      ...record(four, 5), supersedes: { task: same.id, sha256: sha(three) }, previousVersion: kept(same),
+    }])
+    expect(readFileSync(join(artifactRoot, kept(earlyDone)), 'utf8')).toBe(two)
+    expect(readFileSync(join(artifactRoot, kept(redone)), 'utf8')).toBe(four)
+    expect(readFileSync(join(artifactRoot, third.artifacts![0]!.previousVersion!), 'utf8')).toBe(two)
+
+    // A refused completion retains nothing.
+    const refused = await create('refused')
+    writeFileSync(join(dir, 'r.py'), 'from . import x\n')
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: refused.id, expectedRevision: refused.revision, action: 'complete' }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_OUTPUT_MISSING' })
+    expect(existsSync(join(artifactRoot, 'lead', refused.id))).toBe(false)
 
     // A superseded version that was not retained is not named.
-    unlinkSync(join(artifactRoot, 'lead', second.id, 'r.py'))
-    const third = await produce('third', three)
-    expect(third.artifacts![0]).toMatchObject({ supersedes: { task: second.id } })
-    expect(third.artifacts![0]).not.toHaveProperty('previousVersion')
+    unlinkSync(join(artifactRoot, kept(redone)))
+    const last = await complete(refused, one)
+    expect(last.artifacts![0]).toMatchObject({ version: 6, supersedes: { task: early.id } })
+    expect(last.artifacts![0]).not.toHaveProperty('previousVersion')
+  })
+
+  it('reads no outputs for a completion at a stale revision', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'deliver', description: 'deliver', outputs: [{ path: 'a.txt', kind: 'file' }] })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'hello')
+    const reads = vi.spyOn(ctx.get('fs')!, 'readBytes')
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'complete' }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+    expect(reads).not.toHaveBeenCalled()
+    expect((await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })).status)
+      .toBe('completed')
+  })
+
+  it('keeps a completion when its retained copy cannot be written', async () => {
+    const dir = workspace()
+    const blocked = join(workspace(), 'blocked')
+    // A file where the artifact root's directories would go makes every copy fail.
+    writeFileSync(blocked, 'not a directory')
+    const { ctx, lead } = await setup([], { artifactRoot: blocked }, dir)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'deliver', description: 'deliver', outputs: [{ path: 'a.txt', kind: 'file' }] })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'hello')
+    const done = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+    expect(done).toMatchObject({ status: 'completed', artifacts: [{ path: 'a.txt', version: 1 }] })
+    expect(ctx.agentTeams.getTask(lead, task.id).status).toBe('completed')
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`could not retain the outputs of team task "${task.id}"`))
+  })
+
+  it('reads the outputs again when the task moved on after the early inspection', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const begun = await ctx.agentTeams.beginTask(lead, {
+      subject: 'the request', description: 'what the run was asked', outputs: [{ path: 'report.txt', kind: 'file' }],
+    })
+    writeFileSync(join(dir, 'report.txt'), 'first')
+    // A release and a claim committed while the early inspection reads the files change the revision the transaction sees.
+    const fs = ctx.get('fs')!
+    const readBytes = fs.readBytes.bind(fs)
+    let edited = false
+    const reads = vi.spyOn(fs, 'readBytes').mockImplementation(async (...args) => {
+      const bytes = await readBytes(...args)
+      if (!edited) {
+        edited = true
+        writeFileSync(join(dir, 'report.txt'), 'later')
+        const released = await ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: begun.revision, action: 'release' })
+        await ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: released.revision, action: 'claim' })
+      }
+      return bytes
+    })
+    const done = await ctx.agentTeams.markCompleted(lead, begun.id, lead.id)
+    expect(done).toMatchObject({ status: 'completed', revision: begun.revision + 3, artifacts: [{ sha256: sha('later') }] })
+    expect(reads).toHaveBeenCalledTimes(2)
   })
 
   it('scans Python imports for workspace modules, tolerating malformed import lines', () => {

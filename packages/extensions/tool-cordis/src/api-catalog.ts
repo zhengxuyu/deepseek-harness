@@ -7115,7 +7115,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TaskArtifact',
-    declaration: 'export interface TaskArtifact {\n    readonly path: string;\n    readonly bytes: number;\n    readonly sha256: string;\n    readonly supersedes?: {\n        readonly task: TeamTaskId;\n        readonly sha256: string;\n    };\n    readonly previousVersion?: string;\n}',
+    declaration: 'export interface TaskArtifact {\n    readonly path: string;\n    readonly bytes: number;\n    readonly sha256: string;\n    readonly version: number;\n    readonly supersedes?: {\n        readonly task: TeamTaskId;\n        readonly sha256: string;\n    };\n    readonly previousVersion?: string;\n}',
   },
   {
     name: 'TeamId',

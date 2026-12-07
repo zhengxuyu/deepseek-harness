@@ -293,7 +293,7 @@ describe('Agent Teams projection events', () => {
 
   it('projects output contracts, edge instructions, and recorded artifacts under their rules', () => {
     const contract = { path: 'out/a.json', kind: 'json' as const, schema: { type: 'object' }, optional: false }
-    const artifact = { path: 'out/a.json', bytes: 7, sha256: 'a'.repeat(64), supersedes: { task: TeamTaskId('task-0'), sha256: 'b'.repeat(64) }, previousVersion: '/kept/a.json' }
+    const artifact = { path: 'out/a.json', bytes: 7, sha256: 'a'.repeat(64), version: 2, supersedes: { task: TeamTaskId('task-0'), sha256: 'b'.repeat(64) }, previousVersion: '/kept/a.json' }
     const first = event('team/task', { version: 3, teamId: TEAM, task: taskV3({ outputs: [contract] }) }, SessionSeq(0))
     const done = event('team/task', {
       version: 3, teamId: TEAM, task: taskV3({ revision: 2, status: 'completed', ownerId: SessionId('owner'), outputs: [contract], artifacts: [artifact] }),
@@ -307,6 +307,7 @@ describe('Agent Teams projection events', () => {
       taskV3({ artifacts: [artifact] }),
       taskV3({ edgeInstructions: { 'task-7': 'nope' } }),
       taskV3({ status: 'completed', ownerId: SessionId('owner'), artifacts: [{ ...artifact, sha256: 'xyz' }] }),
+      taskV3({ status: 'completed', ownerId: SessionId('owner'), artifacts: [{ ...artifact, version: 0 }] }),
       taskV3({ outputs: [{ ...contract, kind: 'zip' as never }] }),
     ]) {
       expect(() => projectTeam(ROOT, [event('team/task', { version: 3, teamId: TEAM, task: invalid }, SessionSeq(0))]))

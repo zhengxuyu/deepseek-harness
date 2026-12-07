@@ -17756,7 +17756,7 @@
       "kind": "event",
       "event": "team/task",
       "surface": false,
-      "digest": "2ec38aab48aedd826f356fd89275ed1a525bb9a915c4df0af3e55cef86c87d06",
+      "digest": "b6af239e3ffc041f6f208df2ffc5bb7dad8010148e2bbd9e0e7d2d4e73408bc7",
       "schema": {
         "root": 0,
         "nodes": [
@@ -18039,6 +18039,11 @@
                 "name": "supersedes",
                 "type": 18,
                 "optional": true
+              },
+              {
+                "name": "version",
+                "type": 6,
+                "optional": false
               }
             ],
             "indices": []
@@ -27536,7 +27541,7 @@
         "packages/experimental/agent-team/src/types.ts#DeletedTeamTask"
       ],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:246"
+        "packages/experimental/agent-team/src/types.ts:252"
       ]
     },
     {
@@ -31568,7 +31573,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:487"
+        "packages/experimental/agent-team/src/types.ts:495"
       ]
     },
     {
@@ -35629,6 +35634,80 @@
       "sources": []
     },
     {
+      "digest": "16b092110e9ae0ad3ae584ba2229015c4b772882ba1e48cf13ba452edc1bd12a",
+      "schema": {
+        "root": 0,
+        "nodes": [
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "bytes",
+                "type": 1,
+                "optional": false
+              },
+              {
+                "name": "path",
+                "type": 2,
+                "optional": false
+              },
+              {
+                "name": "previousVersion",
+                "type": 2,
+                "optional": true
+              },
+              {
+                "name": "sha256",
+                "type": 2,
+                "optional": false
+              },
+              {
+                "name": "supersedes",
+                "type": 3,
+                "optional": true
+              },
+              {
+                "name": "version",
+                "type": 1,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "primitive",
+            "type": "number"
+          },
+          {
+            "kind": "primitive",
+            "type": "string"
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "sha256",
+                "type": 2,
+                "optional": false
+              },
+              {
+                "name": "task",
+                "type": 2,
+                "optional": false
+              }
+            ],
+            "indices": []
+          }
+        ]
+      },
+      "names": [
+        "packages/experimental/agent-team/src/types.ts#TaskArtifact"
+      ],
+      "sources": [
+        "packages/experimental/agent-team/src/types.ts:165"
+      ]
+    },
+    {
       "digest": "16d0507cb94b4cfc84a87446b1ba7652d6ec1d65ee1684789e747e30d542800e",
       "schema": {
         "root": 0,
@@ -38093,7 +38172,7 @@
         "packages/experimental/agent-team/src/types.ts#TeamMessageSource"
       ],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:348"
+        "packages/experimental/agent-team/src/types.ts:354"
       ]
     },
     {
@@ -43411,6 +43490,666 @@
       "sources": []
     },
     {
+      "digest": "2cdb8ccefe5f476d330174a77fcd49dc50baaaf403a095a31b9ae64c5599befa",
+      "schema": {
+        "root": 0,
+        "nodes": [
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "task",
+                "type": 1,
+                "optional": false
+              },
+              {
+                "name": "teamId",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "version",
+                "type": 41,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              2,
+              34,
+              35,
+              37,
+              39
+            ]
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "artifacts",
+                "type": 3,
+                "optional": true
+              },
+              {
+                "name": "attempts",
+                "type": 8,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 18,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 20,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "revision",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 13,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 18,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "array",
+            "element": 4
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "bytes",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "path",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "previousVersion",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "sha256",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "supersedes",
+                "type": 7,
+                "optional": true
+              },
+              {
+                "name": "version",
+                "type": 5,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "primitive",
+            "type": "number"
+          },
+          {
+            "kind": "primitive",
+            "type": "string"
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "sha256",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "task",
+                "type": 6,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "array",
+            "element": 9
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "ended",
+                "type": 10,
+                "optional": false
+              },
+              {
+                "name": "goalRevision",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "lostCause",
+                "type": 15,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "ownerStop",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "reason",
+                "type": 6,
+                "optional": true
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              11,
+              12,
+              13,
+              14
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "released"
+          },
+          {
+            "kind": "literal",
+            "value": "lost"
+          },
+          {
+            "kind": "literal",
+            "value": "completed"
+          },
+          {
+            "kind": "literal",
+            "value": "reassigned"
+          },
+          {
+            "kind": "union",
+            "types": [
+              16,
+              17
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "run-ended"
+          },
+          {
+            "kind": "literal",
+            "value": "owner-failed"
+          },
+          {
+            "kind": "array",
+            "element": 6
+          },
+          {
+            "kind": "object",
+            "properties": [],
+            "indices": [
+              {
+                "key": 6,
+                "value": 6
+              }
+            ]
+          },
+          {
+            "kind": "array",
+            "element": 21
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "kind",
+                "type": 22,
+                "optional": false
+              },
+              {
+                "name": "optional",
+                "type": 29,
+                "optional": true
+              },
+              {
+                "name": "path",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "schema",
+                "type": 30,
+                "optional": true
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              23,
+              24,
+              25,
+              26,
+              27,
+              28
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "csv"
+          },
+          {
+            "kind": "literal",
+            "value": "file"
+          },
+          {
+            "kind": "literal",
+            "value": "image"
+          },
+          {
+            "kind": "literal",
+            "value": "json"
+          },
+          {
+            "kind": "literal",
+            "value": "npy"
+          },
+          {
+            "kind": "literal",
+            "value": "python"
+          },
+          {
+            "kind": "primitive",
+            "type": "boolean"
+          },
+          {
+            "kind": "object",
+            "properties": [],
+            "indices": [
+              {
+                "key": 6,
+                "value": 31
+              }
+            ]
+          },
+          {
+            "kind": "union",
+            "types": [
+              5,
+              6,
+              29,
+              30,
+              32,
+              33
+            ]
+          },
+          {
+            "kind": "primitive",
+            "type": "null"
+          },
+          {
+            "kind": "array",
+            "element": 31
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 8,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 18,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "lostCause",
+                "type": 15,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 20,
+                "optional": true
+              },
+              {
+                "name": "ownerGoalRevision",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "ownerStop",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 12,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 18,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 8,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 18,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 20,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "revision",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 36,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 18,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "literal",
+            "value": "in_progress"
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 8,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 18,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 20,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 38,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 18,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "literal",
+            "value": "deleted"
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 8,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 18,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 20,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 40,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 18,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "literal",
+            "value": "pending"
+          },
+          {
+            "kind": "literal",
+            "value": 3
+          }
+        ]
+      },
+      "names": [],
+      "sources": [
+        "packages/experimental/agent-team/src/types.ts:491"
+      ]
+    },
+    {
       "digest": "2d11ca7b0d4493e244b74eba093227866b33249841e59a1e9bf56afed38604c3",
       "schema": {
         "root": 0,
@@ -43820,787 +44559,8 @@
         "packages/experimental/agent-team/src/types.ts#TeamMessageSnapshot"
       ],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:339"
+        "packages/experimental/agent-team/src/types.ts:345"
       ]
-    },
-    {
-      "digest": "2ec38aab48aedd826f356fd89275ed1a525bb9a915c4df0af3e55cef86c87d06",
-      "schema": {
-        "root": 0,
-        "nodes": [
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "data",
-                "type": 1,
-                "optional": false
-              },
-              {
-                "name": "ignorable",
-                "type": 48,
-                "optional": true
-              },
-              {
-                "name": "seq",
-                "type": 6,
-                "optional": false
-              },
-              {
-                "name": "time",
-                "type": 6,
-                "optional": false
-              },
-              {
-                "name": "type",
-                "type": 49,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              2,
-              13
-            ]
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "task",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "teamId",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "version",
-                "type": 12,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "blockedBy",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 6,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 7,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 4,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "array",
-            "element": 5
-          },
-          {
-            "kind": "primitive",
-            "type": "string"
-          },
-          {
-            "kind": "primitive",
-            "type": "number"
-          },
-          {
-            "kind": "union",
-            "types": [
-              8,
-              9,
-              10,
-              11
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "deleted"
-          },
-          {
-            "kind": "literal",
-            "value": "in_progress"
-          },
-          {
-            "kind": "literal",
-            "value": "completed"
-          },
-          {
-            "kind": "literal",
-            "value": "pending"
-          },
-          {
-            "kind": "literal",
-            "value": 2
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "task",
-                "type": 14,
-                "optional": false
-              },
-              {
-                "name": "teamId",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "version",
-                "type": 47,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              15,
-              43,
-              44,
-              45,
-              46
-            ]
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "artifacts",
-                "type": 16,
-                "optional": true
-              },
-              {
-                "name": "attempts",
-                "type": 19,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 6,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 29,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "revision",
-                "type": 6,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 10,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 4,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "array",
-            "element": 17
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "bytes",
-                "type": 6,
-                "optional": false
-              },
-              {
-                "name": "path",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "previousVersion",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "sha256",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "supersedes",
-                "type": 18,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "sha256",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "task",
-                "type": 5,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "array",
-            "element": 20
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "ended",
-                "type": 21,
-                "optional": false
-              },
-              {
-                "name": "goalRevision",
-                "type": 6,
-                "optional": true
-              },
-              {
-                "name": "lostCause",
-                "type": 25,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "ownerStop",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "reason",
-                "type": 5,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              10,
-              22,
-              23,
-              24
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "released"
-          },
-          {
-            "kind": "literal",
-            "value": "lost"
-          },
-          {
-            "kind": "literal",
-            "value": "reassigned"
-          },
-          {
-            "kind": "union",
-            "types": [
-              26,
-              27
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "run-ended"
-          },
-          {
-            "kind": "literal",
-            "value": "owner-failed"
-          },
-          {
-            "kind": "object",
-            "properties": [],
-            "indices": [
-              {
-                "key": 5,
-                "value": 5
-              }
-            ]
-          },
-          {
-            "kind": "array",
-            "element": 30
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "kind",
-                "type": 31,
-                "optional": false
-              },
-              {
-                "name": "optional",
-                "type": 38,
-                "optional": true
-              },
-              {
-                "name": "path",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "schema",
-                "type": 39,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              32,
-              33,
-              34,
-              35,
-              36,
-              37
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "csv"
-          },
-          {
-            "kind": "literal",
-            "value": "file"
-          },
-          {
-            "kind": "literal",
-            "value": "image"
-          },
-          {
-            "kind": "literal",
-            "value": "json"
-          },
-          {
-            "kind": "literal",
-            "value": "npy"
-          },
-          {
-            "kind": "literal",
-            "value": "python"
-          },
-          {
-            "kind": "primitive",
-            "type": "boolean"
-          },
-          {
-            "kind": "object",
-            "properties": [],
-            "indices": [
-              {
-                "key": 5,
-                "value": 40
-              }
-            ]
-          },
-          {
-            "kind": "union",
-            "types": [
-              5,
-              6,
-              38,
-              39,
-              41,
-              42
-            ]
-          },
-          {
-            "kind": "primitive",
-            "type": "null"
-          },
-          {
-            "kind": "array",
-            "element": 40
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 19,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 6,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "lostCause",
-                "type": 25,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 29,
-                "optional": true
-              },
-              {
-                "name": "ownerGoalRevision",
-                "type": 6,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "ownerStop",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 6,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 23,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 4,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 19,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 6,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 29,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "revision",
-                "type": 6,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 9,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 4,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 19,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 6,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 29,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 6,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 8,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 4,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 19,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 6,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 29,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 6,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 11,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 4,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "literal",
-            "value": 3
-          },
-          {
-            "kind": "literal",
-            "value": true
-          },
-          {
-            "kind": "literal",
-            "value": "team/task"
-          }
-        ]
-      },
-      "names": [],
-      "sources": []
     },
     {
       "digest": "2f1e6a7ebace43d727ae138ddcd352eb3813960009e5805b8c5ac84300c97716",
@@ -44889,6 +44849,347 @@
       ],
       "sources": [
         "packages/compaction/compaction/src/checkpoint.ts:22"
+      ]
+    },
+    {
+      "digest": "324a7e59c2ce972db508e64f4ed5bc795f79c2f647fb7e4733b6673e7aab9a65",
+      "schema": {
+        "root": 0,
+        "nodes": [
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "artifacts",
+                "type": 1,
+                "optional": true
+              },
+              {
+                "name": "attempts",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 16,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 17,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 3,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 18,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "revision",
+                "type": 3,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 10,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 16,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "array",
+            "element": 2
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "bytes",
+                "type": 3,
+                "optional": false
+              },
+              {
+                "name": "path",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "previousVersion",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "sha256",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "supersedes",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "version",
+                "type": 3,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "primitive",
+            "type": "number"
+          },
+          {
+            "kind": "primitive",
+            "type": "string"
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "sha256",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "task",
+                "type": 4,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "array",
+            "element": 7
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "ended",
+                "type": 8,
+                "optional": false
+              },
+              {
+                "name": "goalRevision",
+                "type": 3,
+                "optional": true
+              },
+              {
+                "name": "lostCause",
+                "type": 13,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "ownerStop",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "reason",
+                "type": 4,
+                "optional": true
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              9,
+              10,
+              11,
+              12
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "lost"
+          },
+          {
+            "kind": "literal",
+            "value": "completed"
+          },
+          {
+            "kind": "literal",
+            "value": "reassigned"
+          },
+          {
+            "kind": "literal",
+            "value": "released"
+          },
+          {
+            "kind": "union",
+            "types": [
+              14,
+              15
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "owner-failed"
+          },
+          {
+            "kind": "literal",
+            "value": "run-ended"
+          },
+          {
+            "kind": "array",
+            "element": 4
+          },
+          {
+            "kind": "object",
+            "properties": [],
+            "indices": [
+              {
+                "key": 4,
+                "value": 4
+              }
+            ]
+          },
+          {
+            "kind": "array",
+            "element": 19
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "kind",
+                "type": 20,
+                "optional": false
+              },
+              {
+                "name": "optional",
+                "type": 27,
+                "optional": true
+              },
+              {
+                "name": "path",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "schema",
+                "type": 28,
+                "optional": true
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              21,
+              22,
+              23,
+              24,
+              25,
+              26
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "csv"
+          },
+          {
+            "kind": "literal",
+            "value": "file"
+          },
+          {
+            "kind": "literal",
+            "value": "image"
+          },
+          {
+            "kind": "literal",
+            "value": "json"
+          },
+          {
+            "kind": "literal",
+            "value": "npy"
+          },
+          {
+            "kind": "literal",
+            "value": "python"
+          },
+          {
+            "kind": "primitive",
+            "type": "boolean"
+          },
+          {
+            "kind": "object",
+            "properties": [],
+            "indices": [
+              {
+                "key": 4,
+                "value": 29
+              }
+            ]
+          },
+          {
+            "kind": "union",
+            "types": [
+              3,
+              4,
+              27,
+              28,
+              30,
+              31
+            ]
+          },
+          {
+            "kind": "primitive",
+            "type": "null"
+          },
+          {
+            "kind": "array",
+            "element": 29
+          }
+        ]
+      },
+      "names": [
+        "packages/experimental/agent-team/src/types.ts#CompletedTeamTask"
+      ],
+      "sources": [
+        "packages/experimental/agent-team/src/types.ts:225"
       ]
     },
     {
@@ -50853,75 +51154,6 @@
       },
       "names": [],
       "sources": []
-    },
-    {
-      "digest": "45a12342e28e54b1b07aea03a9156787d77059ac4ff281584f7442cf17a6bba4",
-      "schema": {
-        "root": 0,
-        "nodes": [
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "bytes",
-                "type": 1,
-                "optional": false
-              },
-              {
-                "name": "path",
-                "type": 2,
-                "optional": false
-              },
-              {
-                "name": "previousVersion",
-                "type": 2,
-                "optional": true
-              },
-              {
-                "name": "sha256",
-                "type": 2,
-                "optional": false
-              },
-              {
-                "name": "supersedes",
-                "type": 3,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "primitive",
-            "type": "number"
-          },
-          {
-            "kind": "primitive",
-            "type": "string"
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "sha256",
-                "type": 2,
-                "optional": false
-              },
-              {
-                "name": "task",
-                "type": 2,
-                "optional": false
-              }
-            ],
-            "indices": []
-          }
-        ]
-      },
-      "names": [
-        "packages/experimental/agent-team/src/types.ts#TaskArtifact"
-      ],
-      "sources": [
-        "packages/experimental/agent-team/src/types.ts:165"
-      ]
     },
     {
       "digest": "45f2a07ea94573123b6ae14db787a40062dec3834f36d8be92c523d40ba28448",
@@ -57115,7 +57347,7 @@
         "packages/experimental/agent-team/src/types.ts#TeamTaskSnapshotV2"
       ],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:273"
+        "packages/experimental/agent-team/src/types.ts:279"
       ]
     },
     {
@@ -68609,6 +68841,80 @@
       "sources": []
     },
     {
+      "digest": "6aee5c8d4b516f37d4699569ba506503eed08bb96b0ba26308603f53d8b5c093",
+      "schema": {
+        "root": 0,
+        "nodes": [
+          {
+            "kind": "array",
+            "element": 1
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "bytes",
+                "type": 2,
+                "optional": false
+              },
+              {
+                "name": "path",
+                "type": 3,
+                "optional": false
+              },
+              {
+                "name": "previousVersion",
+                "type": 3,
+                "optional": true
+              },
+              {
+                "name": "sha256",
+                "type": 3,
+                "optional": false
+              },
+              {
+                "name": "supersedes",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "version",
+                "type": 2,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "primitive",
+            "type": "number"
+          },
+          {
+            "kind": "primitive",
+            "type": "string"
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "sha256",
+                "type": 3,
+                "optional": false
+              },
+              {
+                "name": "task",
+                "type": 3,
+                "optional": false
+              }
+            ],
+            "indices": []
+          }
+        ]
+      },
+      "names": [],
+      "sources": []
+    },
+    {
       "digest": "6b23ed9ce1b397e602788dbe033693bf97642a69e23fcab1cc45bf6f13b6d619",
       "schema": {
         "root": 0,
@@ -73435,342 +73741,6 @@
       },
       "names": [],
       "sources": []
-    },
-    {
-      "digest": "798646091f788de9e7ba9ffbb63e63c1b87d251e89975edd6154028b4b3d231c",
-      "schema": {
-        "root": 0,
-        "nodes": [
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "artifacts",
-                "type": 1,
-                "optional": true
-              },
-              {
-                "name": "attempts",
-                "type": 6,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 16,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 17,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 3,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "revision",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 10,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 16,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "array",
-            "element": 2
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "bytes",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "path",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "previousVersion",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "sha256",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "supersedes",
-                "type": 5,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "primitive",
-            "type": "number"
-          },
-          {
-            "kind": "primitive",
-            "type": "string"
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "sha256",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "task",
-                "type": 4,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "array",
-            "element": 7
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "ended",
-                "type": 8,
-                "optional": false
-              },
-              {
-                "name": "goalRevision",
-                "type": 3,
-                "optional": true
-              },
-              {
-                "name": "lostCause",
-                "type": 13,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "ownerStop",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "reason",
-                "type": 4,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              9,
-              10,
-              11,
-              12
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "lost"
-          },
-          {
-            "kind": "literal",
-            "value": "completed"
-          },
-          {
-            "kind": "literal",
-            "value": "reassigned"
-          },
-          {
-            "kind": "literal",
-            "value": "released"
-          },
-          {
-            "kind": "union",
-            "types": [
-              14,
-              15
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "owner-failed"
-          },
-          {
-            "kind": "literal",
-            "value": "run-ended"
-          },
-          {
-            "kind": "array",
-            "element": 4
-          },
-          {
-            "kind": "object",
-            "properties": [],
-            "indices": [
-              {
-                "key": 4,
-                "value": 4
-              }
-            ]
-          },
-          {
-            "kind": "array",
-            "element": 19
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "kind",
-                "type": 20,
-                "optional": false
-              },
-              {
-                "name": "optional",
-                "type": 27,
-                "optional": true
-              },
-              {
-                "name": "path",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "schema",
-                "type": 28,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              21,
-              22,
-              23,
-              24,
-              25,
-              26
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "csv"
-          },
-          {
-            "kind": "literal",
-            "value": "file"
-          },
-          {
-            "kind": "literal",
-            "value": "image"
-          },
-          {
-            "kind": "literal",
-            "value": "json"
-          },
-          {
-            "kind": "literal",
-            "value": "npy"
-          },
-          {
-            "kind": "literal",
-            "value": "python"
-          },
-          {
-            "kind": "primitive",
-            "type": "boolean"
-          },
-          {
-            "kind": "object",
-            "properties": [],
-            "indices": [
-              {
-                "key": 4,
-                "value": 29
-              }
-            ]
-          },
-          {
-            "kind": "union",
-            "types": [
-              3,
-              4,
-              27,
-              28,
-              30,
-              31
-            ]
-          },
-          {
-            "kind": "primitive",
-            "type": "null"
-          },
-          {
-            "kind": "array",
-            "element": 29
-          }
-        ]
-      },
-      "names": [
-        "packages/experimental/agent-team/src/types.ts#CompletedTeamTask"
-      ],
-      "sources": [
-        "packages/experimental/agent-team/src/types.ts:219"
-      ]
     },
     {
       "digest": "79ae2256ffd3ad4ab1241cebf2c2558377def8ebb6f978d8bd2b75097f4cedc9",
@@ -82362,7 +82332,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:170"
+        "packages/experimental/agent-team/src/types.ts:176"
       ]
     },
     {
@@ -83758,7 +83728,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:482"
+        "packages/experimental/agent-team/src/types.ts:490"
       ]
     },
     {
@@ -84202,26 +84172,141 @@
       "sources": []
     },
     {
-      "digest": "a8bcc0dcf0de6ca25e822ea4e6d7a2471bed6f23ac2442d54d9629422fdf082e",
+      "digest": "a8ed2e3506d30ce57e671ae6c938b264ccf41f16ed087b010ba3b0b808f8d329",
       "schema": {
         "root": 0,
         "nodes": [
+          {
+            "kind": "union",
+            "types": [
+              1,
+              12
+            ]
+          },
           {
             "kind": "object",
             "properties": [
               {
                 "name": "task",
-                "type": 1,
+                "type": 2,
                 "optional": false
               },
               {
                 "name": "teamId",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "version",
-                "type": 41,
+                "type": 11,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "blockedBy",
+                "type": 3,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "id",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "ownerId",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 3,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "array",
+            "element": 4
+          },
+          {
+            "kind": "primitive",
+            "type": "string"
+          },
+          {
+            "kind": "primitive",
+            "type": "number"
+          },
+          {
+            "kind": "union",
+            "types": [
+              7,
+              8,
+              9,
+              10
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "deleted"
+          },
+          {
+            "kind": "literal",
+            "value": "in_progress"
+          },
+          {
+            "kind": "literal",
+            "value": "completed"
+          },
+          {
+            "kind": "literal",
+            "value": "pending"
+          },
+          {
+            "kind": "literal",
+            "value": 2
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "task",
+                "type": 13,
+                "optional": false
+              },
+              {
+                "name": "teamId",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "version",
+                "type": 46,
                 "optional": false
               }
             ],
@@ -84230,11 +84315,11 @@
           {
             "kind": "union",
             "types": [
-              2,
-              34,
-              35,
-              37,
-              39
+              14,
+              42,
+              43,
+              44,
+              45
             ]
           },
           {
@@ -84242,27 +84327,27 @@
             "properties": [
               {
                 "name": "artifacts",
-                "type": 3,
+                "type": 15,
                 "optional": true
               },
               {
                 "name": "attempts",
-                "type": 8,
+                "type": 18,
                 "optional": true
               },
               {
                 "name": "blockedBy",
-                "type": 18,
+                "type": 3,
                 "optional": false
               },
               {
                 "name": "description",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "edgeInstructions",
-                "type": 19,
+                "type": 27,
                 "optional": true
               },
               {
@@ -84272,17 +84357,17 @@
               },
               {
                 "name": "id",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "outputs",
-                "type": 20,
+                "type": 28,
                 "optional": true
               },
               {
                 "name": "ownerId",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
@@ -84292,17 +84377,17 @@
               },
               {
                 "name": "status",
-                "type": 13,
+                "type": 9,
                 "optional": false
               },
               {
                 "name": "subject",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "writeScopes",
-                "type": 18,
+                "type": 3,
                 "optional": false
               }
             ],
@@ -84310,7 +84395,7 @@
           },
           {
             "kind": "array",
-            "element": 4
+            "element": 16
           },
           {
             "kind": "object",
@@ -84322,46 +84407,43 @@
               },
               {
                 "name": "path",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "previousVersion",
-                "type": 6,
+                "type": 4,
                 "optional": true
               },
               {
                 "name": "sha256",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "supersedes",
-                "type": 7,
+                "type": 17,
                 "optional": true
+              },
+              {
+                "name": "version",
+                "type": 5,
+                "optional": false
               }
             ],
             "indices": []
-          },
-          {
-            "kind": "primitive",
-            "type": "number"
-          },
-          {
-            "kind": "primitive",
-            "type": "string"
           },
           {
             "kind": "object",
             "properties": [
               {
                 "name": "sha256",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "task",
-                "type": 6,
+                "type": 4,
                 "optional": false
               }
             ],
@@ -84369,14 +84451,14 @@
           },
           {
             "kind": "array",
-            "element": 9
+            "element": 19
           },
           {
             "kind": "object",
             "properties": [
               {
                 "name": "ended",
-                "type": 10,
+                "type": 20,
                 "optional": false
               },
               {
@@ -84386,22 +84468,22 @@
               },
               {
                 "name": "lostCause",
-                "type": 15,
+                "type": 24,
                 "optional": true
               },
               {
                 "name": "ownerId",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "ownerStop",
-                "type": 6,
+                "type": 4,
                 "optional": true
               },
               {
                 "name": "reason",
-                "type": 6,
+                "type": 4,
                 "optional": true
               }
             ],
@@ -84410,10 +84492,10 @@
           {
             "kind": "union",
             "types": [
-              11,
-              12,
-              13,
-              14
+              9,
+              21,
+              22,
+              23
             ]
           },
           {
@@ -84426,17 +84508,13 @@
           },
           {
             "kind": "literal",
-            "value": "completed"
-          },
-          {
-            "kind": "literal",
             "value": "reassigned"
           },
           {
             "kind": "union",
             "types": [
-              16,
-              17
+              25,
+              26
             ]
           },
           {
@@ -84448,44 +84526,40 @@
             "value": "owner-failed"
           },
           {
-            "kind": "array",
-            "element": 6
-          },
-          {
             "kind": "object",
             "properties": [],
             "indices": [
               {
-                "key": 6,
-                "value": 6
+                "key": 4,
+                "value": 4
               }
             ]
           },
           {
             "kind": "array",
-            "element": 21
+            "element": 29
           },
           {
             "kind": "object",
             "properties": [
               {
                 "name": "kind",
-                "type": 22,
+                "type": 30,
                 "optional": false
               },
               {
                 "name": "optional",
-                "type": 29,
+                "type": 37,
                 "optional": true
               },
               {
                 "name": "path",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "schema",
-                "type": 30,
+                "type": 38,
                 "optional": true
               }
             ],
@@ -84494,12 +84568,12 @@
           {
             "kind": "union",
             "types": [
-              23,
-              24,
-              25,
-              26,
-              27,
-              28
+              31,
+              32,
+              33,
+              34,
+              35,
+              36
             ]
           },
           {
@@ -84535,20 +84609,20 @@
             "properties": [],
             "indices": [
               {
-                "key": 6,
-                "value": 31
+                "key": 4,
+                "value": 39
               }
             ]
           },
           {
             "kind": "union",
             "types": [
+              4,
               5,
-              6,
-              29,
-              30,
-              32,
-              33
+              37,
+              38,
+              40,
+              41
             ]
           },
           {
@@ -84557,29 +84631,29 @@
           },
           {
             "kind": "array",
-            "element": 31
+            "element": 39
           },
           {
             "kind": "object",
             "properties": [
               {
                 "name": "attempts",
-                "type": 8,
+                "type": 18,
                 "optional": true
               },
               {
                 "name": "blockedBy",
-                "type": 18,
+                "type": 3,
                 "optional": false
               },
               {
                 "name": "description",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "edgeInstructions",
-                "type": 19,
+                "type": 27,
                 "optional": true
               },
               {
@@ -84589,17 +84663,17 @@
               },
               {
                 "name": "id",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "lostCause",
-                "type": 15,
+                "type": 24,
                 "optional": false
               },
               {
                 "name": "outputs",
-                "type": 20,
+                "type": 28,
                 "optional": true
               },
               {
@@ -84609,12 +84683,12 @@
               },
               {
                 "name": "ownerId",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "ownerStop",
-                "type": 6,
+                "type": 4,
                 "optional": true
               },
               {
@@ -84624,17 +84698,17 @@
               },
               {
                 "name": "status",
-                "type": 12,
+                "type": 22,
                 "optional": false
               },
               {
                 "name": "subject",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "writeScopes",
-                "type": 18,
+                "type": 3,
                 "optional": false
               }
             ],
@@ -84645,22 +84719,22 @@
             "properties": [
               {
                 "name": "attempts",
-                "type": 8,
+                "type": 18,
                 "optional": true
               },
               {
                 "name": "blockedBy",
-                "type": 18,
+                "type": 3,
                 "optional": false
               },
               {
                 "name": "description",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "edgeInstructions",
-                "type": 19,
+                "type": 27,
                 "optional": true
               },
               {
@@ -84670,17 +84744,17 @@
               },
               {
                 "name": "id",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "outputs",
-                "type": 20,
+                "type": 28,
                 "optional": true
               },
               {
                 "name": "ownerId",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
@@ -84690,47 +84764,43 @@
               },
               {
                 "name": "status",
-                "type": 36,
+                "type": 8,
                 "optional": false
               },
               {
                 "name": "subject",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "writeScopes",
-                "type": 18,
+                "type": 3,
                 "optional": false
               }
             ],
             "indices": []
           },
           {
-            "kind": "literal",
-            "value": "in_progress"
-          },
-          {
             "kind": "object",
             "properties": [
               {
                 "name": "attempts",
-                "type": 8,
+                "type": 18,
                 "optional": true
               },
               {
                 "name": "blockedBy",
-                "type": 18,
+                "type": 3,
                 "optional": false
               },
               {
                 "name": "description",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "edgeInstructions",
-                "type": 19,
+                "type": 27,
                 "optional": true
               },
               {
@@ -84740,17 +84810,17 @@
               },
               {
                 "name": "id",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "outputs",
-                "type": 20,
+                "type": 28,
                 "optional": true
               },
               {
                 "name": "ownerId",
-                "type": 6,
+                "type": 4,
                 "optional": true
               },
               {
@@ -84760,47 +84830,43 @@
               },
               {
                 "name": "status",
-                "type": 38,
+                "type": 7,
                 "optional": false
               },
               {
                 "name": "subject",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "writeScopes",
-                "type": 18,
+                "type": 3,
                 "optional": false
               }
             ],
             "indices": []
           },
           {
-            "kind": "literal",
-            "value": "deleted"
-          },
-          {
             "kind": "object",
             "properties": [
               {
                 "name": "attempts",
-                "type": 8,
+                "type": 18,
                 "optional": true
               },
               {
                 "name": "blockedBy",
-                "type": 18,
+                "type": 3,
                 "optional": false
               },
               {
                 "name": "description",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "edgeInstructions",
-                "type": 19,
+                "type": 27,
                 "optional": true
               },
               {
@@ -84810,12 +84876,12 @@
               },
               {
                 "name": "id",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "outputs",
-                "type": 20,
+                "type": 28,
                 "optional": true
               },
               {
@@ -84825,25 +84891,21 @@
               },
               {
                 "name": "status",
-                "type": 40,
+                "type": 10,
                 "optional": false
               },
               {
                 "name": "subject",
-                "type": 6,
+                "type": 4,
                 "optional": false
               },
               {
                 "name": "writeScopes",
-                "type": 18,
+                "type": 3,
                 "optional": false
               }
             ],
             "indices": []
-          },
-          {
-            "kind": "literal",
-            "value": "pending"
           },
           {
             "kind": "literal",
@@ -84852,9 +84914,7 @@
         ]
       },
       "names": [],
-      "sources": [
-        "packages/experimental/agent-team/src/types.ts:483"
-      ]
+      "sources": []
     },
     {
       "digest": "a90344be85487d577090940f34c9a283d6c5bbb6a83e449e63ba65323c4c905f",
@@ -85137,7 +85197,7 @@
         "packages/experimental/agent-team/src/types.ts#InProgressTeamTask"
       ],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:209"
+        "packages/experimental/agent-team/src/types.ts:215"
       ]
     },
     {
@@ -86849,7 +86909,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:475"
+        "packages/experimental/agent-team/src/types.ts:483"
       ]
     },
     {
@@ -87918,6 +87978,790 @@
       "sources": []
     },
     {
+      "digest": "b6af239e3ffc041f6f208df2ffc5bb7dad8010148e2bbd9e0e7d2d4e73408bc7",
+      "schema": {
+        "root": 0,
+        "nodes": [
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "data",
+                "type": 1,
+                "optional": false
+              },
+              {
+                "name": "ignorable",
+                "type": 48,
+                "optional": true
+              },
+              {
+                "name": "seq",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "time",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "type",
+                "type": 49,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              2,
+              13
+            ]
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "task",
+                "type": 3,
+                "optional": false
+              },
+              {
+                "name": "teamId",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "version",
+                "type": 12,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "blockedBy",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 7,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 4,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "array",
+            "element": 5
+          },
+          {
+            "kind": "primitive",
+            "type": "string"
+          },
+          {
+            "kind": "primitive",
+            "type": "number"
+          },
+          {
+            "kind": "union",
+            "types": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "deleted"
+          },
+          {
+            "kind": "literal",
+            "value": "in_progress"
+          },
+          {
+            "kind": "literal",
+            "value": "completed"
+          },
+          {
+            "kind": "literal",
+            "value": "pending"
+          },
+          {
+            "kind": "literal",
+            "value": 2
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "task",
+                "type": 14,
+                "optional": false
+              },
+              {
+                "name": "teamId",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "version",
+                "type": 47,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              15,
+              43,
+              44,
+              45,
+              46
+            ]
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "artifacts",
+                "type": 16,
+                "optional": true
+              },
+              {
+                "name": "attempts",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 28,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 29,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "revision",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 10,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 4,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "array",
+            "element": 17
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "bytes",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "path",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "previousVersion",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "sha256",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "supersedes",
+                "type": 18,
+                "optional": true
+              },
+              {
+                "name": "version",
+                "type": 6,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "sha256",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "task",
+                "type": 5,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "array",
+            "element": 20
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "ended",
+                "type": 21,
+                "optional": false
+              },
+              {
+                "name": "goalRevision",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "lostCause",
+                "type": 25,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "ownerStop",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "reason",
+                "type": 5,
+                "optional": true
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              10,
+              22,
+              23,
+              24
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "released"
+          },
+          {
+            "kind": "literal",
+            "value": "lost"
+          },
+          {
+            "kind": "literal",
+            "value": "reassigned"
+          },
+          {
+            "kind": "union",
+            "types": [
+              26,
+              27
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "run-ended"
+          },
+          {
+            "kind": "literal",
+            "value": "owner-failed"
+          },
+          {
+            "kind": "object",
+            "properties": [],
+            "indices": [
+              {
+                "key": 5,
+                "value": 5
+              }
+            ]
+          },
+          {
+            "kind": "array",
+            "element": 30
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "kind",
+                "type": 31,
+                "optional": false
+              },
+              {
+                "name": "optional",
+                "type": 38,
+                "optional": true
+              },
+              {
+                "name": "path",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "schema",
+                "type": 39,
+                "optional": true
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              32,
+              33,
+              34,
+              35,
+              36,
+              37
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "csv"
+          },
+          {
+            "kind": "literal",
+            "value": "file"
+          },
+          {
+            "kind": "literal",
+            "value": "image"
+          },
+          {
+            "kind": "literal",
+            "value": "json"
+          },
+          {
+            "kind": "literal",
+            "value": "npy"
+          },
+          {
+            "kind": "literal",
+            "value": "python"
+          },
+          {
+            "kind": "primitive",
+            "type": "boolean"
+          },
+          {
+            "kind": "object",
+            "properties": [],
+            "indices": [
+              {
+                "key": 5,
+                "value": 40
+              }
+            ]
+          },
+          {
+            "kind": "union",
+            "types": [
+              5,
+              6,
+              38,
+              39,
+              41,
+              42
+            ]
+          },
+          {
+            "kind": "primitive",
+            "type": "null"
+          },
+          {
+            "kind": "array",
+            "element": 40
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 28,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "lostCause",
+                "type": 25,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 29,
+                "optional": true
+              },
+              {
+                "name": "ownerGoalRevision",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "ownerStop",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 23,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 4,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 28,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 29,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "revision",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 9,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 4,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 28,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 29,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 8,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 4,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 28,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 29,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 6,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 11,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 4,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "literal",
+            "value": 3
+          },
+          {
+            "kind": "literal",
+            "value": true
+          },
+          {
+            "kind": "literal",
+            "value": "team/task"
+          }
+        ]
+      },
+      "names": [],
+      "sources": []
+    },
+    {
       "digest": "b6ef9c6210be8350cd465f485cf520031fffa6bf3809c61a1e713e834c5982d0",
       "schema": {
         "root": 0,
@@ -88909,638 +89753,6 @@
       },
       "names": [],
       "sources": []
-    },
-    {
-      "digest": "bb4a57a235471c4c8056c4c77f70d8f0e25a60e48f70a8eebc14f88014794d43",
-      "schema": {
-        "root": 0,
-        "nodes": [
-          {
-            "kind": "union",
-            "types": [
-              1,
-              33,
-              34,
-              36,
-              38
-            ]
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "artifacts",
-                "type": 2,
-                "optional": true
-              },
-              {
-                "name": "attempts",
-                "type": 7,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 17,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 19,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "revision",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 12,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 17,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "array",
-            "element": 3
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "bytes",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "path",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "previousVersion",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "sha256",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "supersedes",
-                "type": 6,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "primitive",
-            "type": "number"
-          },
-          {
-            "kind": "primitive",
-            "type": "string"
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "sha256",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "task",
-                "type": 5,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "array",
-            "element": 8
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "ended",
-                "type": 9,
-                "optional": false
-              },
-              {
-                "name": "goalRevision",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "lostCause",
-                "type": 14,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "ownerStop",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "reason",
-                "type": 5,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              10,
-              11,
-              12,
-              13
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "released"
-          },
-          {
-            "kind": "literal",
-            "value": "lost"
-          },
-          {
-            "kind": "literal",
-            "value": "completed"
-          },
-          {
-            "kind": "literal",
-            "value": "reassigned"
-          },
-          {
-            "kind": "union",
-            "types": [
-              15,
-              16
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "run-ended"
-          },
-          {
-            "kind": "literal",
-            "value": "owner-failed"
-          },
-          {
-            "kind": "array",
-            "element": 5
-          },
-          {
-            "kind": "object",
-            "properties": [],
-            "indices": [
-              {
-                "key": 5,
-                "value": 5
-              }
-            ]
-          },
-          {
-            "kind": "array",
-            "element": 20
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "kind",
-                "type": 21,
-                "optional": false
-              },
-              {
-                "name": "optional",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "path",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "schema",
-                "type": 29,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              22,
-              23,
-              24,
-              25,
-              26,
-              27
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "csv"
-          },
-          {
-            "kind": "literal",
-            "value": "file"
-          },
-          {
-            "kind": "literal",
-            "value": "image"
-          },
-          {
-            "kind": "literal",
-            "value": "json"
-          },
-          {
-            "kind": "literal",
-            "value": "npy"
-          },
-          {
-            "kind": "literal",
-            "value": "python"
-          },
-          {
-            "kind": "primitive",
-            "type": "boolean"
-          },
-          {
-            "kind": "object",
-            "properties": [],
-            "indices": [
-              {
-                "key": 5,
-                "value": 30
-              }
-            ]
-          },
-          {
-            "kind": "union",
-            "types": [
-              4,
-              5,
-              28,
-              29,
-              31,
-              32
-            ]
-          },
-          {
-            "kind": "primitive",
-            "type": "null"
-          },
-          {
-            "kind": "array",
-            "element": 30
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 7,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 17,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "lostCause",
-                "type": 14,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 19,
-                "optional": true
-              },
-              {
-                "name": "ownerGoalRevision",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "ownerStop",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 11,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 17,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 7,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 17,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 19,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "revision",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 35,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 17,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "literal",
-            "value": "in_progress"
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 7,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 17,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 19,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 37,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 17,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "literal",
-            "value": "deleted"
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 7,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 17,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 19,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 39,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 17,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "literal",
-            "value": "pending"
-          }
-        ]
-      },
-      "names": [
-        "packages/experimental/agent-team/src/types.ts#TeamTaskSnapshot"
-      ],
-      "sources": [
-        "packages/experimental/agent-team/src/types.ts:261"
-      ]
     },
     {
       "digest": "bb94f3217aa56c8876bbff0b8460d6a73cbead545659abb29e76cd0cf2cb92d6",
@@ -94204,7 +94416,7 @@
         "packages/experimental/agent-team/src/types.ts#PendingTeamTask"
       ],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:199"
+        "packages/experimental/agent-team/src/types.ts:205"
       ]
     },
     {
@@ -95582,7 +95794,7 @@
         "packages/experimental/agent-team/src/types.ts#LostTeamTask"
       ],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:230"
+        "packages/experimental/agent-team/src/types.ts:236"
       ]
     },
     {
@@ -99314,75 +99526,6 @@
       "sources": [
         "packages/experimental/agent-team/src/types.ts:55"
       ]
-    },
-    {
-      "digest": "e03ad454331b2bd44ff576d9f3dd5a947e8173f30b2bf9301d8f37cb418e1c32",
-      "schema": {
-        "root": 0,
-        "nodes": [
-          {
-            "kind": "array",
-            "element": 1
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "bytes",
-                "type": 2,
-                "optional": false
-              },
-              {
-                "name": "path",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "previousVersion",
-                "type": 3,
-                "optional": true
-              },
-              {
-                "name": "sha256",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "supersedes",
-                "type": 4,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "primitive",
-            "type": "number"
-          },
-          {
-            "kind": "primitive",
-            "type": "string"
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "sha256",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "task",
-                "type": 3,
-                "optional": false
-              }
-            ],
-            "indices": []
-          }
-        ]
-      },
-      "names": [],
-      "sources": []
     },
     {
       "digest": "e05b0578f57d2d62e43494695137cbb6ed8892acd66f9bfc98d87ceb537ae6ed",
@@ -104059,6 +104202,643 @@
       ]
     },
     {
+      "digest": "e63c1d0b31e4d741a982c2cd3bafa894f471794311399627355eeb0ad9f95833",
+      "schema": {
+        "root": 0,
+        "nodes": [
+          {
+            "kind": "union",
+            "types": [
+              1,
+              33,
+              34,
+              36,
+              38
+            ]
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "artifacts",
+                "type": 2,
+                "optional": true
+              },
+              {
+                "name": "attempts",
+                "type": 7,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 17,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 18,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "revision",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 12,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 17,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "array",
+            "element": 3
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "bytes",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "path",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "previousVersion",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "sha256",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "supersedes",
+                "type": 6,
+                "optional": true
+              },
+              {
+                "name": "version",
+                "type": 4,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "primitive",
+            "type": "number"
+          },
+          {
+            "kind": "primitive",
+            "type": "string"
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "sha256",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "task",
+                "type": 5,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "array",
+            "element": 8
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "ended",
+                "type": 9,
+                "optional": false
+              },
+              {
+                "name": "goalRevision",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "lostCause",
+                "type": 14,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "ownerStop",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "reason",
+                "type": 5,
+                "optional": true
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              10,
+              11,
+              12,
+              13
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "released"
+          },
+          {
+            "kind": "literal",
+            "value": "lost"
+          },
+          {
+            "kind": "literal",
+            "value": "completed"
+          },
+          {
+            "kind": "literal",
+            "value": "reassigned"
+          },
+          {
+            "kind": "union",
+            "types": [
+              15,
+              16
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "run-ended"
+          },
+          {
+            "kind": "literal",
+            "value": "owner-failed"
+          },
+          {
+            "kind": "array",
+            "element": 5
+          },
+          {
+            "kind": "object",
+            "properties": [],
+            "indices": [
+              {
+                "key": 5,
+                "value": 5
+              }
+            ]
+          },
+          {
+            "kind": "array",
+            "element": 20
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "kind",
+                "type": 21,
+                "optional": false
+              },
+              {
+                "name": "optional",
+                "type": 28,
+                "optional": true
+              },
+              {
+                "name": "path",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "schema",
+                "type": 29,
+                "optional": true
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "union",
+            "types": [
+              22,
+              23,
+              24,
+              25,
+              26,
+              27
+            ]
+          },
+          {
+            "kind": "literal",
+            "value": "csv"
+          },
+          {
+            "kind": "literal",
+            "value": "file"
+          },
+          {
+            "kind": "literal",
+            "value": "image"
+          },
+          {
+            "kind": "literal",
+            "value": "json"
+          },
+          {
+            "kind": "literal",
+            "value": "npy"
+          },
+          {
+            "kind": "literal",
+            "value": "python"
+          },
+          {
+            "kind": "primitive",
+            "type": "boolean"
+          },
+          {
+            "kind": "object",
+            "properties": [],
+            "indices": [
+              {
+                "key": 5,
+                "value": 30
+              }
+            ]
+          },
+          {
+            "kind": "union",
+            "types": [
+              4,
+              5,
+              28,
+              29,
+              31,
+              32
+            ]
+          },
+          {
+            "kind": "primitive",
+            "type": "null"
+          },
+          {
+            "kind": "array",
+            "element": 30
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 7,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 17,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 18,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "lostCause",
+                "type": 14,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "ownerGoalRevision",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "ownerStop",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 11,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 17,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 7,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 17,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 18,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "revision",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 35,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 17,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "literal",
+            "value": "in_progress"
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 7,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 17,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 18,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "ownerId",
+                "type": 5,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 37,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 17,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "literal",
+            "value": "deleted"
+          },
+          {
+            "kind": "object",
+            "properties": [
+              {
+                "name": "attempts",
+                "type": 7,
+                "optional": true
+              },
+              {
+                "name": "blockedBy",
+                "type": 17,
+                "optional": false
+              },
+              {
+                "name": "description",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "edgeInstructions",
+                "type": 18,
+                "optional": true
+              },
+              {
+                "name": "goalRevision",
+                "type": 4,
+                "optional": true
+              },
+              {
+                "name": "id",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "outputs",
+                "type": 19,
+                "optional": true
+              },
+              {
+                "name": "revision",
+                "type": 4,
+                "optional": false
+              },
+              {
+                "name": "status",
+                "type": 39,
+                "optional": false
+              },
+              {
+                "name": "subject",
+                "type": 5,
+                "optional": false
+              },
+              {
+                "name": "writeScopes",
+                "type": 17,
+                "optional": false
+              }
+            ],
+            "indices": []
+          },
+          {
+            "kind": "literal",
+            "value": "pending"
+          }
+        ]
+      },
+      "names": [
+        "packages/experimental/agent-team/src/types.ts#TeamTaskSnapshot"
+      ],
+      "sources": [
+        "packages/experimental/agent-team/src/types.ts:267"
+      ]
+    },
+    {
       "digest": "e6411b09c1d982f789bf741ca74e2bea69df56029847f86a6148e722039ee732",
       "schema": {
         "root": 0,
@@ -104663,7 +105443,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:485"
+        "packages/experimental/agent-team/src/types.ts:493"
       ]
     },
     {
@@ -105767,7 +106547,7 @@
       },
       "names": [],
       "sources": [
-        "packages/experimental/agent-team/src/types.ts:476"
+        "packages/experimental/agent-team/src/types.ts:484"
       ]
     },
     {
@@ -109278,746 +110058,6 @@
           {
             "kind": "literal",
             "value": "model-selection"
-          }
-        ]
-      },
-      "names": [],
-      "sources": []
-    },
-    {
-      "digest": "f73d221b65785cf19e7f660f2744916831149c8cde867a28c9e5c6bc4770a343",
-      "schema": {
-        "root": 0,
-        "nodes": [
-          {
-            "kind": "union",
-            "types": [
-              1,
-              12
-            ]
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "task",
-                "type": 2,
-                "optional": false
-              },
-              {
-                "name": "teamId",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "version",
-                "type": 11,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "blockedBy",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "id",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "ownerId",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 6,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 3,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "array",
-            "element": 4
-          },
-          {
-            "kind": "primitive",
-            "type": "string"
-          },
-          {
-            "kind": "primitive",
-            "type": "number"
-          },
-          {
-            "kind": "union",
-            "types": [
-              7,
-              8,
-              9,
-              10
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "deleted"
-          },
-          {
-            "kind": "literal",
-            "value": "in_progress"
-          },
-          {
-            "kind": "literal",
-            "value": "completed"
-          },
-          {
-            "kind": "literal",
-            "value": "pending"
-          },
-          {
-            "kind": "literal",
-            "value": 2
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "task",
-                "type": 13,
-                "optional": false
-              },
-              {
-                "name": "teamId",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "version",
-                "type": 46,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              14,
-              42,
-              43,
-              44,
-              45
-            ]
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "artifacts",
-                "type": 15,
-                "optional": true
-              },
-              {
-                "name": "attempts",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 27,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "revision",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 9,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 3,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "array",
-            "element": 16
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "bytes",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "path",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "previousVersion",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "sha256",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "supersedes",
-                "type": 17,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "sha256",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "task",
-                "type": 4,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "array",
-            "element": 19
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "ended",
-                "type": 20,
-                "optional": false
-              },
-              {
-                "name": "goalRevision",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "lostCause",
-                "type": 24,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "ownerStop",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "reason",
-                "type": 4,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              9,
-              21,
-              22,
-              23
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "released"
-          },
-          {
-            "kind": "literal",
-            "value": "lost"
-          },
-          {
-            "kind": "literal",
-            "value": "reassigned"
-          },
-          {
-            "kind": "union",
-            "types": [
-              25,
-              26
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "run-ended"
-          },
-          {
-            "kind": "literal",
-            "value": "owner-failed"
-          },
-          {
-            "kind": "object",
-            "properties": [],
-            "indices": [
-              {
-                "key": 4,
-                "value": 4
-              }
-            ]
-          },
-          {
-            "kind": "array",
-            "element": 29
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "kind",
-                "type": 30,
-                "optional": false
-              },
-              {
-                "name": "optional",
-                "type": 37,
-                "optional": true
-              },
-              {
-                "name": "path",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "schema",
-                "type": 38,
-                "optional": true
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "union",
-            "types": [
-              31,
-              32,
-              33,
-              34,
-              35,
-              36
-            ]
-          },
-          {
-            "kind": "literal",
-            "value": "csv"
-          },
-          {
-            "kind": "literal",
-            "value": "file"
-          },
-          {
-            "kind": "literal",
-            "value": "image"
-          },
-          {
-            "kind": "literal",
-            "value": "json"
-          },
-          {
-            "kind": "literal",
-            "value": "npy"
-          },
-          {
-            "kind": "literal",
-            "value": "python"
-          },
-          {
-            "kind": "primitive",
-            "type": "boolean"
-          },
-          {
-            "kind": "object",
-            "properties": [],
-            "indices": [
-              {
-                "key": 4,
-                "value": 39
-              }
-            ]
-          },
-          {
-            "kind": "union",
-            "types": [
-              4,
-              5,
-              37,
-              38,
-              40,
-              41
-            ]
-          },
-          {
-            "kind": "primitive",
-            "type": "null"
-          },
-          {
-            "kind": "array",
-            "element": 39
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 27,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "lostCause",
-                "type": 24,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "ownerGoalRevision",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "ownerStop",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 22,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 3,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 27,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "revision",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 8,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 3,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 27,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "ownerId",
-                "type": 4,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 7,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 3,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "object",
-            "properties": [
-              {
-                "name": "attempts",
-                "type": 18,
-                "optional": true
-              },
-              {
-                "name": "blockedBy",
-                "type": 3,
-                "optional": false
-              },
-              {
-                "name": "description",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "edgeInstructions",
-                "type": 27,
-                "optional": true
-              },
-              {
-                "name": "goalRevision",
-                "type": 5,
-                "optional": true
-              },
-              {
-                "name": "id",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "outputs",
-                "type": 28,
-                "optional": true
-              },
-              {
-                "name": "revision",
-                "type": 5,
-                "optional": false
-              },
-              {
-                "name": "status",
-                "type": 10,
-                "optional": false
-              },
-              {
-                "name": "subject",
-                "type": 4,
-                "optional": false
-              },
-              {
-                "name": "writeScopes",
-                "type": 3,
-                "optional": false
-              }
-            ],
-            "indices": []
-          },
-          {
-            "kind": "literal",
-            "value": 3
           }
         ]
       },

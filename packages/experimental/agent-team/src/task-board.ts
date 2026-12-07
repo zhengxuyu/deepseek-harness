@@ -8,7 +8,8 @@ import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { TeamMembership } from './roster.ts'
 import { taskBrief } from './brief.ts'
 import { errorMessage, TeamError } from './error.ts'
-import { checkOutputs } from './settle.ts'
+import { inspectOutputs, settleOutputs } from './settle.ts'
+import type { OutputInspection, OutputSettlement } from './settle.ts'
 import type { TeamJournal } from './journal.ts'
 import type { TeamState } from './projection.ts'
 import { resolveActiveMember } from './roster.ts'
@@ -152,7 +153,25 @@ export interface TeamTaskBoardHost {
   readonly artifactRoot: string | undefined
   /** Largest declared output the completion check reads. */
   readonly maxOutputBytes: number
+  /** Report a failure that cannot undo a committed change, such as a retained copy that could not be written. */
+  readonly warn: (message: string) => void
 }
+
+/** An inspection of one task's declared outputs at one revision, made before the Lead transaction. */
+interface EarlyInspection {
+  /** The revision inspected; absent when nothing was read. */
+  readonly revision?: number
+  /** The inspection, or absent when no fs service was available to make it. */
+  readonly inspection?: OutputInspection | undefined
+}
+
+/** Refuse a completion whose declared outputs cannot be read for want of the fs service. */
+function uncheckable(): never {
+  throw new TeamError('completing a task with declared outputs requires the fs service', 'TEAM_OUTPUTS_UNCHECKABLE')
+}
+
+/** No early inspection: the transaction reads the outputs itself. */
+const NOT_INSPECTED: EarlyInspection = {}
 
 /** Owns Team task limits, authorization, transitions, and derived views. */
 export class TeamTaskBoard {
@@ -223,7 +242,14 @@ export class TeamTaskBoard {
    * @throws TeamError `TEAM_TASK_OUTPUT_MISSING` when a declared output is not acceptable on disk.
    */
   async completeRun(root: Agent, id: TeamTaskId, ownerId: SessionId): Promise<TeamTaskView> {
-    return this.transition(root, id, ownerId, async (current, state) => completed(current, await this.settle(root, state, current)))
+    const early = await this.inspectEarly(root, id)
+    let settlement: OutputSettlement | undefined
+    const view = await this.transition(root, id, ownerId, async (current, state) => {
+      settlement = await this.settle(root, state, current, early)
+      return completed(current, settlement.artifacts)
+    })
+    await this.retain(view.id, settlement)
+    return view
   }
 
   /**
@@ -329,7 +355,12 @@ export class TeamTaskBoard {
     request: UpdateTeamTaskRequest,
   ): Promise<TeamTaskUpdate> {
     const root = membership.root
-    return this.journal.transact(root.id, async () => {
+    // Reading and hashing declared outputs stays outside the Lead transaction,
+    // which every Team operation queues behind; the transaction reuses the
+    // inspection while the task is still at the revision it was made for.
+    const early = request.action === 'complete' ? await this.inspectEarly(root, request.taskId, request.expectedRevision) : NOT_INSPECTED
+    let settlement: OutputSettlement | undefined
+    const update = await this.journal.transact(root.id, async (): Promise<TeamTaskUpdate> => {
       const state = this.journal.state(root)
       const current = state.tasks.find(task => task.id === request.taskId)
       if (current === undefined) throw new TeamError(`team task "${request.taskId}" not found`, 'TEAM_TASK_NOT_FOUND')
@@ -390,7 +421,8 @@ export class TeamTaskBoard {
           authorizeOwner()
           if (!isOutstanding(current)) throw new TeamError('only an in-progress task can complete', 'TEAM_TASK_INVALID_TRANSITION')
           this.assertMemberOwned(root, state, current)
-          next = completed(current, await this.settle(root, state, current))
+          settlement = await this.settle(root, state, current, early)
+          next = completed(current, settlement.artifacts)
           action = 'marked it completed'
           break
         }
@@ -463,24 +495,60 @@ export class TeamTaskBoard {
       const ownerName = this.ownerName(root, state, ownerId)
       return { view, displaced: { ownerId, ownerName, idle, action, ...reason === undefined ? {} : { reason } } }
     })
+    await this.retain(update.view.id, settlement)
+    return update
   }
 
-  /** Check every declared output on disk and return the artifacts to record. */
-  private async settle(root: Agent, state: TeamState, task: TeamTaskSnapshot): Promise<TaskArtifact[]> {
-    if (task.outputs === undefined || task.outputs.length === 0) return []
+  /**
+   * Inspect the declared outputs of an in-progress task outside the Lead
+   * transaction. Nothing is read for a task that is gone, not in progress,
+   * declares no outputs, or is not at the expected revision: the transaction
+   * then refuses the change, or completes without outputs.
+   */
+  private async inspectEarly(root: Agent, id: TeamTaskId, expectedRevision?: number): Promise<EarlyInspection> {
+    const task = this.journal.state(root).tasks.find(candidate => candidate.id === id)
+    if (task?.outputs === undefined || !isOutstanding(task)) return NOT_INSPECTED
+    if (expectedRevision !== undefined && task.revision !== expectedRevision) return NOT_INSPECTED
+    return { revision: task.revision, inspection: await this.inspect(root, task.outputs) }
+  }
+
+  /** Read and check declared outputs; undefined when no fs service is available. */
+  private async inspect(root: Agent, outputs: readonly ArtifactContract[]): Promise<OutputInspection | undefined> {
     const fs = this.host.fs()
-    if (fs === undefined) {
-      throw new TeamError('completing a task with declared outputs requires the fs service', 'TEAM_OUTPUTS_UNCHECKABLE')
-    }
-    return await checkOutputs({
+    if (fs === undefined) return undefined
+    return await inspectOutputs({
       fs,
-      task,
+      outputs,
       cwd: root.session.header.cwd,
+      maxOutputBytes: this.host.maxOutputBytes,
+    })
+  }
+
+  /**
+   * Check every declared output and return the artifacts to record. Runs in
+   * the Lead transaction; the early inspection is reused when the task is
+   * still at its revision, and the files are read again otherwise.
+   */
+  private async settle(root: Agent, state: TeamState, task: TeamTaskSnapshot, early: EarlyInspection): Promise<OutputSettlement> {
+    if (task.outputs === undefined || task.outputs.length === 0) return { artifacts: [], retain: async () => {} }
+    const inspection = early.revision === task.revision ? early.inspection : await this.inspect(root, task.outputs)
+    return await settleOutputs({
+      task,
+      inspection: inspection ?? uncheckable(),
       teamId: TeamId(root.id),
       completed: state.tasks.filter(candidate => candidate.status === 'completed' && candidate.id !== task.id),
       artifactRoot: this.host.artifactRoot,
-      maxOutputBytes: this.host.maxOutputBytes,
     })
+  }
+
+  /** Copy a committed completion's outputs under the artifact root; the completion stands when the copy fails. */
+  private async retain(id: TeamTaskId, settlement: OutputSettlement | undefined): Promise<void> {
+    if (settlement === undefined) return
+    try {
+      await settlement.retain()
+    } catch (error: unknown) {
+      this.host.warn(`Agent Teams could not retain the outputs of team task "${id}": ${errorMessage(error)}`)
+    }
   }
 
   /**

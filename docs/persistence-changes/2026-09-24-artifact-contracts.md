@@ -28,19 +28,19 @@ baseline: false
 changes:
   - root: "event:team/task"
     previous: "2026-09-23-member-turn-outcomes"
-    after: "2ec38aab48aedd826f356fd89275ed1a525bb9a915c4df0af3e55cef86c87d06"
+    after: "b6af239e3ffc041f6f208df2ffc5bb7dad8010148e2bbd9e0e7d2d4e73408bc7"
     decision: same-version
 ```
 
 <a id="compatibility"></a>
 ## Compatibility
 
-Existing team/task records remain valid: `outputs`, `artifacts`, and `edgeInstructions` are optional and absent from every earlier record, and the version-2 declaration is unchanged. New records may carry declared output contracts, per-blocker instructions whose keys name current blockers, and, on the `completed` variant only, the artifacts recorded at completion. A reader that predates the fields ignores them.
+Existing team/task records remain valid: `outputs`, `artifacts`, and `edgeInstructions` are optional and absent from every earlier record, and the version-2 declaration is unchanged. New records may carry declared output contracts, per-blocker instructions whose keys name current blockers, and, on the `completed` variant only, the artifacts recorded at completion, each with a positive per-path `version` that orders a path's artifacts by completion. A reader that predates the fields ignores them.
 
 <a id="verification"></a>
 ## Verification
 
-pnpm exec vitest run packages/experimental/agent-team packages/experimental/tool-agent-team packages/bundle/headless: 268 tests passed, including the projection's refusal of artifacts on a task that is not completed and of an instruction that names no blocker, and the version-3 replay of contracts and artifacts.
+pnpm exec vitest run packages/experimental/agent-team packages/experimental/tool-agent-team packages/bundle/headless: 287 tests passed, including the projection's refusal of artifacts on a task that is not completed, of an artifact version below one, and of an instruction that names no blocker, and the version-3 replay of contracts and artifacts.
 
 <a id="dev-note"></a>
 ## Dev Note
