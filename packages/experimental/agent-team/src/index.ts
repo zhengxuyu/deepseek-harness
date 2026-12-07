@@ -1,11 +1,13 @@
 /** Agent Teams service façade over roster, mailbox, task, and runtime lifecycle owners. */
 
+import { isAbsolute } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { carrierKeyOf } from '@deepseek-ai/dsh-scope'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { SubagentRuntime, SubagentRunEndInfo, SubagentRunId, SubagentRunInfo, SubagentStopReason } from '@deepseek-ai/dsh-subagent'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -52,6 +54,7 @@ const DEFAULT_MAX_MEMBERS = 16
 const DEFAULT_MAX_TASKS = 256
 const DEFAULT_MAX_PENDING_MESSAGES = 64
 const DEFAULT_MAX_MESSAGE_BYTES = 65_536
+const DEFAULT_MAX_OUTPUT_BYTES = 268_435_456
 const DEFAULT_DISPOSAL_TIMEOUT_MS = 5_000
 
 /** One delegated run below a Lead, keyed by its lifecycle run id: a member's turn or a tracked plain run. */
@@ -71,6 +74,11 @@ function positiveLimit(name: string, value: number): number {
   return value
 }
 
+function absoluteDirectory(name: string, value: string): string {
+  if (!isAbsolute(value)) throw new TeamError(`${name} must be an absolute path`, 'TEAM_INVALID_CONFIG')
+  return value
+}
+
 /** Agent Teams service backed by the exact live Lead Session log. */
 export class TeamService extends TypertRemoteService {
   static inject = ['agents', 'sessions', 'sessionPersistence', 'sessionProjections', 'subagents']
@@ -82,10 +90,12 @@ export class TeamService extends TypertRemoteService {
     maxMessageBytes: z.number().step(1).min(1).default(DEFAULT_MAX_MESSAGE_BYTES),
     disposalTimeoutMs: z.number().step(1).min(1).default(DEFAULT_DISPOSAL_TIMEOUT_MS),
     trackSubagentRuns: z.boolean().default(false),
+    artifactRoot: z.string(),
+    maxOutputBytes: z.number().step(1).min(1).default(DEFAULT_MAX_OUTPUT_BYTES),
   })
 
   /** Validated deployment limits used by every Team operation. */
-  private readonly config: Required<Config>
+  private readonly config: Required<Omit<Config, 'artifactRoot'>> & Pick<Config, 'artifactRoot'>
   /** Member turns and, with `trackSubagentRuns`, plain delegated runs still in flight. */
   private readonly runs = new Map<SubagentRunId, TrackedRun>()
 
@@ -111,6 +121,8 @@ export class TeamService extends TypertRemoteService {
         config.disposalTimeoutMs ?? DEFAULT_DISPOSAL_TIMEOUT_MS,
       ),
       trackSubagentRuns: config.trackSubagentRuns ?? false,
+      maxOutputBytes: positiveLimit('maxOutputBytes', config.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES),
+      ...config.artifactRoot === undefined ? {} : { artifactRoot: absoluteDirectory('artifactRoot', config.artifactRoot) },
     }
 
     this.activity = new TeamActivity()
@@ -125,7 +137,12 @@ export class TeamService extends TypertRemoteService {
       this.config.maxPendingMessagesPerMember,
       this.config.maxMessageBytes,
     )
-    this.tasks = new TeamTaskBoard(this.journal, this.config.maxTasks)
+    this.tasks = new TeamTaskBoard(this.journal, this.config.maxTasks, {
+      fs: () => ctx.get('fs'),
+      artifactRoot: this.config.artifactRoot,
+      maxOutputBytes: this.config.maxOutputBytes,
+      warn: (message) => { this.ctx.logger.warn(message) },
+    })
 
     ctx.on('session/event', (session, event) => {
       this.mailbox.observeSessionEvent(session, event)
@@ -232,8 +249,27 @@ export class TeamService extends TypertRemoteService {
    * @returns the committed next task revision.
    */
   async updateTask(caller: Agent, request: UpdateTeamTaskRequest): Promise<TeamTaskView> {
-    const { view, displaced } = await this.tasks.update(caller, this.roster.membership(caller), request)
+    const membership = this.roster.membership(caller)
+    const { view, displaced } = await this.tasks.update(caller, membership, request)
     if (displaced !== undefined) await this.tellDisplacedOwner(caller, view, displaced)
+    // The assignee starts from the recorded brief, delivered as durable mail
+    // from the Lead; a claim already hands the brief back to the caller. The
+    // send is not awaited: delivery to a running member waits for its next
+    // step boundary, and the assignment itself is already committed.
+    if (request.action === 'reassign' && view.brief !== undefined && view.ownerName !== undefined && view.ownerName !== 'lead') {
+      const target = view.ownerName
+      const mail = async (text: string): Promise<void> => {
+        await this.mailbox.send(membership.root, { target, content: [{ type: 'text', text }], signal: this.lifecycle.signal })
+      }
+      const assigned = `You were assigned ${view.id} by the Lead.`
+      void mail(`${assigned}\n\n${view.brief}`).catch(async (error: unknown) => {
+        // A brief over the message limit still has to start the assignee, which then reads the task itself.
+        if (!(error instanceof TeamError) || error.code !== 'TEAM_MESSAGE_TOO_LARGE') throw error
+        await mail(`${assigned} Its brief is too large to mail; read the task with team_task_get.`)
+      }).catch((error: unknown) => {
+        this.ctx.logger.warn(`Agent Teams could not mail the brief of ${view.id} to "${target}": ${errorMessage(error)}`)
+      })
+    }
     return view
   }
 
@@ -242,16 +278,17 @@ export class TeamService extends TypertRemoteService {
    * Any member may be the caller; the harness uses it for work no member
    * created a task for, such as the request a run was started with.
    * @param caller - exact live Team member that owns the work.
-   * @param request - subject and description of the work.
+   * @param request - subject and description of the work, and the files it must produce.
    * @returns the revision-one task view, in progress and owned by the caller.
    */
-  async beginTask(caller: Agent, request: Pick<CreateTeamTaskRequest, 'subject' | 'description'>): Promise<TeamTaskView> {
+  async beginTask(caller: Agent, request: Pick<CreateTeamTaskRequest, 'subject' | 'description' | 'outputs'>): Promise<TeamTaskView> {
     const { root } = this.roster.membership(caller)
     return await this.tasks.trackRun(root, { ...request, ownerId: caller.id })
   }
 
   /**
-   * Complete one in-progress task on behalf of the harness, bypassing member authorization.
+   * Complete one in-progress task on behalf of the harness, bypassing member
+   * authorization. Declared outputs are checked on disk as `complete` checks them.
    * @param caller - exact live Team member whose board holds the task.
    * @param id - task the harness observed finished.
    * @param ownerId - the owner the harness observed finishing it. A task another owner holds is

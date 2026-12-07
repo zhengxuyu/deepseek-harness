@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
@@ -19,10 +21,24 @@ import * as SubagentFork from '@deepseek-ai/dsh-subagent-fork-in-process'
 import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { MockAdapter, maxTokensResponse, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import TeamService, { TeamError, TeamId, TeamMessageId, TeamTaskId } from '../src/index.ts'
+import { pythonImports } from '../src/settle.ts'
 import { TeamRuntimeLifecycle } from '../src/lifecycle.ts'
 import { teamProjectionDefinition } from '../src/projection.ts'
-import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot } from '../src/index.ts'
+import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot, TeamTaskView } from '../src/index.ts'
 import { TestSessionQuery } from './test-session-query.ts'
+
+/** A test may hold a write through `node:fs/promises` open, such as a retained copy under the artifact root. */
+const writes = vi.hoisted(() => ({ hold: undefined as (() => Promise<void>) | undefined }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    writeFile: async (...args: Parameters<typeof actual.writeFile>): Promise<void> => {
+      await writes.hold?.()
+      await actual.writeFile(...args)
+    },
+  }
+})
 
 const SIGNAL = new AbortController().signal
 const roots: string[] = []
@@ -62,11 +78,14 @@ async function storedEvents(ctx: Context, id: SessionId): Promise<readonly Sessi
 async function setup(
   script: ConstructorParameters<typeof MockAdapter>[0],
   config: ConstructorParameters<typeof TeamService>[1] = {},
+  workspace?: string,
+  leadCwd = true,
 ) {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   const storageRoot = mkdtempSync(join(tmpdir(), 'dsh-team-'))
   roots.push(storageRoot)
+  if (workspace !== undefined) await ctx.plugin(LocalFileSystem, { cwd: workspace })
   await ctx.plugin(JsonlSessionPersistence, { root: storageRoot })
   await ctx.plugin(TestSessionQuery)
   await ctx.plugin(AgentLoop, { agents: [] })
@@ -76,7 +95,11 @@ async function setup(
   const teamFiber = await ctx.plugin(TeamService, config)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const lead = await ctx.agentLoop.create(SessionId('lead'), { provider: 'mock', model: 'mock' })
+  const lead = await ctx.agentLoop.create(
+    SessionId('lead'),
+    { provider: 'mock', model: 'mock' },
+    workspace !== undefined && leadCwd ? { cwd: workspace } : {},
+  )
   return { ctx, lead, adapter, storageRoot, teamFiber }
 }
 
@@ -754,7 +777,8 @@ describe('Team shared task DAG', () => {
   })
 
   it('supports Lead reassignment, completion, reopen, and deletion permissions', async () => {
-    const { ctx, lead } = await setup(['hang'])
+    // The reassignment mails the owner its brief; the second reply is the turn that mail resumes.
+    const { ctx, lead } = await setup(['hang', textResponse('brief received')])
     const started = await spawn(ctx, lead, 'owner')
     const owner = await waitRunning(ctx, started.member.id)
     const task = await ctx.agentTeams.createTask(owner, { subject: 'lifecycle', description: 'lifecycle' })
@@ -818,11 +842,13 @@ describe('Team shared task DAG', () => {
       subject: 'late',
     })).rejects.toMatchObject({ code: 'TEAM_TASK_DELETED' })
     ctx.agentTeams.interrupt(lead, 'owner')
-    await waitNoAgent(ctx, owner.id)
+    // The brief mail follows the owner across the interruption and is delivered on its resumed turn.
+    await vi.waitFor(() => { expect(durable(lead).pendingMessages).toEqual([]) }, { timeout: 5_000 })
+    await vi.waitFor(() => { expect(ctx.agents.get(owner.id)?.status).not.toBe('running') }, { timeout: 5_000 })
   })
 
   it('covers partial edits, Lead ownership, unassignment, and blocked reassignment', async () => {
-    const { ctx, lead } = await setup(['hang'])
+    const { ctx, lead } = await setup(['hang', textResponse('brief received')])
     const started = await spawn(ctx, lead, 'editor')
     const editor = await waitRunning(ctx, started.member.id)
     const blocker = await ctx.agentTeams.createTask(lead, { subject: 'blocker', description: 'blocker' })
@@ -935,7 +961,10 @@ describe('Team Remote API', () => {
     const updated = await ctx.agentTeams.updateTask(lead, {
       taskId: created.id, expectedRevision: 1, action: 'claim',
     })
-    expect(ctx.agentTeams.remoteView(lead).tasks).toEqual([updated])
+    // The claim result adds the owner's brief; the listed row is the view without it.
+    const { brief, ...listed } = updated
+    expect(brief).toContain(`Task ${created.id}: Agent task`)
+    expect(ctx.agentTeams.remoteView(lead).tasks).toEqual([listed])
   })
 })
 
@@ -2223,7 +2252,8 @@ describe('Taking a task from its owner', () => {
   })
 
   it('moves an in-progress task to another member in one transition and tells the previous owner', async () => {
-    const { ctx, lead } = await setup(['hang', 'hang'])
+    // The last reply is the turn the brief mail resumes after the new owner is interrupted.
+    const { ctx, lead } = await setup(['hang', 'hang', textResponse('brief received')])
     const first = await waitRunning(ctx, (await spawn(ctx, lead, 'first')).member.id)
     const second = await waitRunning(ctx, (await spawn(ctx, lead, 'second')).member.id)
     const task = await ctx.agentTeams.createTask(lead, { subject: 'work', description: 'work' })
@@ -2236,11 +2266,15 @@ describe('Taking a task from its owner', () => {
     await vi.waitFor(() => { expect(first.status).toBe('idle') })
     expect(waitingNotices(first)).toEqual([expect.stringContaining('the Lead reassigned it to second.')])
     expect(second.status).toBe('running')
-    expect(waitingNotices(second)).toEqual([])
+    // The new owner is mailed the brief of the task it now holds.
+    await vi.waitFor(() => {
+      expect(waitingNotices(second)).toEqual([expect.stringContaining(`You were assigned ${task.id} by the Lead.`)])
+    })
     first.cancel({ kind: 'parent' })
     ctx.agentTeams.interrupt(lead, 'second')
     await waitNoAgent(ctx, first.id)
-    await waitNoAgent(ctx, second.id)
+    await vi.waitFor(() => { expect(durable(lead).pendingMessages).toEqual([]) }, { timeout: 5_000 })
+    await vi.waitFor(() => { expect(ctx.agents.get(second.id)?.status).not.toBe('running') }, { timeout: 5_000 })
   })
 
   it('tells the owner when the Lead completes its task, and keeps its turn while it holds another task', async () => {
@@ -2269,19 +2303,23 @@ describe('Taking a task from its owner', () => {
   it('wakes an inactive owner with the notice', async () => {
     const { ctx, lead, adapter } = await setup([
       textResponse('first turn done'), textResponse('lead reads the settlement'),
+      textResponse('worker reads the brief'), textResponse('lead reads the settlement'),
       textResponse('worker reads the notice'), textResponse('lead reads the settlement'),
     ])
     const started = await spawn(ctx, lead, 'worker')
     await settledTurns(ctx, lead, adapter, 2)
     const task = await ctx.agentTeams.createTask(lead, { subject: 'work', description: 'work' })
+    // The assignment mails the brief, which the worker reads in a turn of its own before it goes inactive again.
     const assigned = await ctx.agentTeams.updateTask(lead, {
       taskId: task.id, expectedRevision: task.revision, action: 'reassign', owner: 'worker',
     })
-    await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: assigned.revision, action: 'reassign' })
     await settledTurns(ctx, lead, adapter, 4)
+    await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: assigned.revision, action: 'reassign' })
+    await settledTurns(ctx, lead, adapter, 6)
     const notices = (await storedEvents(ctx, started.member.id))
-      .filter(event => event.type === 'user/message' && event.data.source.kind === 'team-message')
-    expect(notices).toHaveLength(1)
+      .filter((event): event is SessionEvent<'user/message'> => event.type === 'user/message' && event.data.source.kind === 'team-message')
+      .map(event => event.data.content.map(block => block.type === 'text' ? block.text : '').join(''))
+    expect(notices).toEqual([expect.stringContaining('You were assigned'), expect.stringContaining('is no longer yours')])
   })
 
   it('refuses to release, reassign, or complete the row of a tracked run, which settles when the run ends', async () => {
@@ -2347,8 +2385,8 @@ describe('Member turns that end without completing', () => {
     const started = await spawn(ctx, lead, 'worker')
     await settledTurns(ctx, lead, adapter, 2)
     const task = await ctx.agentTeams.createTask(lead, { subject: 'work', description: 'work' })
+    // The assignment mails the brief, which starts the worker's next turn.
     await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'reassign', owner: 'worker' })
-    await ctx.agentTeams.sendMessage(lead, { target: 'worker', content: content('continue'), signal: SIGNAL })
     if (stopReason === 'aborted') {
       await waitRunning(ctx, started.member.id)
       ctx.agentTeams.interrupt(lead, 'worker')
@@ -2398,8 +2436,8 @@ describe('Member turns that end without completing', () => {
       })
     }
     const task = await ctx.agentTeams.createTask(lead, { subject: 'work', description: 'work' })
+    // The brief mailed on reassign starts the worker's second turn.
     await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'reassign', owner: 'worker' })
-    await ctx.agentTeams.sendMessage(lead, { target: 'worker', content: content('continue'), signal: SIGNAL })
     await settledTurns(ctx, lead, adapter, mode === 'plugin-late' ? 6 : 5)
     // The loop ends the second turn `max-tokens` either way. The subagent runtime counts it, and the board,
     // the member's last stop and the notice the Lead reads all carry that one reason.
@@ -2618,5 +2656,464 @@ describe('Task attempts and reasons', () => {
       taskId: task.id, expectedRevision: task.revision, action: 'reassign', reason: 'still unowned',
     })
     expect('attempts' in unassigned).toBe(false)
+  })
+})
+
+describe('Artifact contracts', () => {
+  function workspace(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-team-workspace-'))
+    roots.push(dir)
+    return dir
+  }
+
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+
+  it('normalizes and validates declared outputs and refuses a path another live task declares', async () => {
+    const { ctx, lead } = await setup([], {}, workspace())
+    const bare = await ctx.agentTeams.createTask(lead, { subject: 'bare', description: 'no outputs', edgeInstructions: {} })
+    expect(bare).not.toHaveProperty('edgeInstructions')
+    expect(bare.outputs).toEqual([])
+    for (const [outputs, code] of [
+      [[{ path: '../escape.txt', kind: 'file' }], 'TEAM_INVALID_ARGUMENT'],
+      [[{ path: 'a.txt', kind: 'file' }, { path: './a.txt', kind: 'file' }], 'TEAM_INVALID_ARGUMENT'],
+      [[{ path: 'a.csv', kind: 'csv', schema: { type: 'object' } }], 'TEAM_INVALID_ARGUMENT'],
+      [[{ path: 'a.json', kind: 'json', schema: { type: 'nonsense' } }], 'TEAM_INVALID_ARGUMENT'],
+    ] as const) {
+      await expect(ctx.agentTeams.createTask(lead, { subject: 'bad', description: 'bad', outputs }))
+        .rejects.toMatchObject({ code })
+    }
+    const first = await ctx.agentTeams.createTask(lead, {
+      subject: 'first', description: 'first', outputs: [{ path: './out/a.json', kind: 'json', schema: { type: 'object' }, optional: false }],
+    })
+    expect(first.outputs).toEqual([{ path: 'out/a.json', kind: 'json', schema: { type: 'object' }, optional: false }])
+    expect(durable(lead).tasks[1]?.outputs).toEqual(first.outputs)
+    await expect(ctx.agentTeams.createTask(lead, { subject: 'second', description: 'second', outputs: [{ path: 'out/a.json', kind: 'file' }] }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_OUTPUT_CONFLICT' })
+    const other = await ctx.agentTeams.createTask(lead, { subject: 'other', description: 'other', outputs: [{ path: 'b.txt', kind: 'file' }] })
+    await expect(ctx.agentTeams.updateTask(lead, {
+      taskId: other.id, expectedRevision: other.revision, action: 'edit', outputs: [{ path: 'out/a.json', kind: 'file' }],
+    })).rejects.toMatchObject({ code: 'TEAM_TASK_OUTPUT_CONFLICT' })
+    const cleared = await ctx.agentTeams.updateTask(lead, {
+      taskId: other.id, expectedRevision: other.revision, action: 'edit', outputs: [],
+    })
+    expect(cleared.outputs).toEqual([])
+    expect(durable(lead).tasks[2]).not.toHaveProperty('outputs')
+    // A task with no declared outputs still needs something to edit.
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: other.id, expectedRevision: cleared.revision, action: 'edit' }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+  })
+
+  it('checks the declared outputs of begun work when the harness completes it', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const begun = await ctx.agentTeams.beginTask(lead, {
+      subject: 'the request', description: 'what the run was asked', outputs: [{ path: './report.txt', kind: 'file' }],
+    })
+    expect(begun).toMatchObject({ status: 'in_progress', ownerName: 'lead', outputs: [{ path: 'report.txt', kind: 'file' }] })
+    await expect(ctx.agentTeams.markCompleted(lead, begun.id, lead.id)).rejects.toMatchObject({
+      code: 'TEAM_TASK_OUTPUT_MISSING', message: `team task "${begun.id}" cannot complete: report.txt: declared, not produced`,
+    })
+    expect(ctx.agentTeams.getTask(lead, begun.id).status).toBe('in_progress')
+    writeFileSync(join(dir, 'report.txt'), 'done')
+    expect(await ctx.agentTeams.markCompleted(lead, begun.id, lead.id)).toMatchObject({
+      status: 'completed', artifacts: [{ path: 'report.txt', bytes: 4 }],
+    })
+  })
+
+  it('keeps the outputs the harness declared: the Lead can neither edit them nor delete the task', async () => {
+    const { ctx, lead } = await setup([], {}, workspace())
+    const begun = await ctx.agentTeams.beginTask(lead, {
+      subject: 'the request', description: 'what the run was asked', outputs: [{ path: 'report.txt', kind: 'file' }],
+    })
+    const released = await ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: begun.revision, action: 'release' })
+    for (const request of [{ action: 'edit', outputs: [] }, { action: 'delete' }] as const) {
+      await expect(ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: released.revision, ...request }))
+        .rejects.toMatchObject({ code: 'TEAM_TASK_INVALID_TRANSITION' })
+    }
+    const renamed = await ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: released.revision, action: 'edit', subject: 'renamed' })
+    expect(renamed).toMatchObject({ subject: 'renamed', outputs: [{ path: 'report.txt', kind: 'file' }] })
+  })
+
+  it('resolves a Python entry file\'s imports against its own directory', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'entry', description: 'entry', outputs: [{ path: 'src/entry.py', kind: 'python' }] })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    const complete = () => ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+    mkdirSync(join(dir, 'src'))
+    writeFileSync(join(dir, 'src/entry.py'), 'import helper\nimport rootonly\n')
+    writeFileSync(join(dir, 'src/helper.py'), 'X = 1\n')
+    // A module at the workspace root is not importable from a script in src/.
+    writeFileSync(join(dir, 'rootonly.py'), 'X = 1\n')
+    await expect(complete()).rejects.toThrow('src/entry.py: imports workspace modules (helper), so it does not run alone')
+    unlinkSync(join(dir, 'src/helper.py'))
+    expect((await complete()).status).toBe('completed')
+  })
+
+  it('refuses an output over the size limit and an image that only looks like a RIFF container', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], { maxOutputBytes: 16 }, dir)
+    const task = await ctx.agentTeams.createTask(lead, {
+      subject: 'deliver', description: 'deliver', outputs: [{ path: 'big.bin', kind: 'file' }, { path: 'pic.webp', kind: 'image' }],
+    })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    const complete = () => ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+    writeFileSync(join(dir, 'big.bin'), 'x'.repeat(17))
+    writeFileSync(join(dir, 'pic.webp'), 'RIFF\0\0\0\0WAVE')
+    await expect(complete()).rejects.toThrow(
+      'big.bin: is 17 bytes, over the 16-byte limit of the output check; pic.webp: is not a PNG, JPEG, GIF, or WebP image',
+    )
+    writeFileSync(join(dir, 'big.bin'), 'x'.repeat(16))
+    writeFileSync(join(dir, 'pic.webp'), 'RIFF\0\0\0\0WEBP')
+    expect((await complete()).artifacts).toMatchObject([{ path: 'big.bin', bytes: 16 }, { path: 'pic.webp', bytes: 12 }])
+  })
+
+  it('refuses a relative artifact root when the service loads', async () => {
+    await expect(setup([], { artifactRoot: 'retained' })).rejects.toMatchObject({ code: 'TEAM_INVALID_CONFIG' })
+  })
+
+  it('refuses completion until every declared output exists and passes its check, then records the artifacts', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const task = await ctx.agentTeams.createTask(lead, {
+      subject: 'deliver', description: 'deliver', outputs: [
+        { path: 'out/a.json', kind: 'json', schema: { type: 'object', properties: { x: { type: 'number' } }, required: ['x'], additionalProperties: false } },
+        { path: 'data.csv', kind: 'csv' },
+        { path: 'arr.npy', kind: 'npy' },
+        { path: 'fig.png', kind: 'image' },
+        { path: 'entry.py', kind: 'python' },
+        { path: 'plain.bin', kind: 'file' },
+        { path: 'notes.txt', kind: 'file', optional: true },
+        { path: 'out/b.json', kind: 'json' },
+      ],
+    })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    expect(claimed.brief).toContain('- out/a.json (json, schema declared)')
+    expect(claimed.brief).toContain('- entry.py (python, must run alone: no imports of workspace modules)')
+    expect(claimed.brief).toContain('- notes.txt (file, optional)')
+    const complete = () => ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+    await expect(complete()).rejects.toMatchObject({ code: 'TEAM_TASK_OUTPUT_MISSING' })
+    await expect(complete()).rejects.toThrow('out/a.json: declared, not produced; data.csv: declared, not produced')
+
+    mkdirSync(join(dir, 'out'))
+    writeFileSync(join(dir, 'out/a.json'), '{not json')
+    writeFileSync(join(dir, 'data.csv'), 'a,b\n')
+    writeFileSync(join(dir, 'arr.npy'), 'nope')
+    writeFileSync(join(dir, 'fig.png'), 'nope')
+    mkdirSync(join(dir, 'helper'))
+    writeFileSync(join(dir, 'helper/__init__.py'), '')
+    writeFileSync(join(dir, 'sibling.py'), 'X = 1\n')
+    writeFileSync(join(dir, 'entry.py'), 'import os, sibling\nfrom helper.sub import thing\nfrom . import rel\nimport json\n')
+    mkdirSync(join(dir, 'plain.bin'))
+    await expect(complete()).rejects.toThrow(new RegExp([
+      'out/a\\.json: is not valid JSON .*',
+      'data\\.csv: has no data rows below its header',
+      'arr\\.npy: is not a NumPy \\.npy file',
+      'fig\\.png: is not a PNG, JPEG, GIF, or WebP image',
+      'entry\\.py: imports workspace modules \\(sibling, helper, a relative import\\), so it does not run alone',
+      'plain\\.bin: is a directory, not a file',
+    ].join('; '), 'u'))
+
+    writeFileSync(join(dir, 'out/a.json'), '{"x":"1"}')
+    await expect(complete()).rejects.toThrow('out/a.json: does not match its schema')
+    writeFileSync(join(dir, 'out/a.json'), '{"x":1}')
+    writeFileSync(join(dir, 'out/b.json'), '{}')
+    writeFileSync(join(dir, 'data.csv'), 'a,b\n1,2\n')
+    writeFileSync(join(dir, 'arr.npy'), Buffer.from([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 1, 0]))
+    writeFileSync(join(dir, 'fig.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]))
+    writeFileSync(join(dir, 'entry.py'), 'import os\nimport json\nprint(1)\n')
+    rmSync(join(dir, 'plain.bin'), { recursive: true })
+    writeFileSync(join(dir, 'plain.bin'), '')
+    await expect(complete()).rejects.toThrow('plain.bin: is empty')
+    writeFileSync(join(dir, 'plain.bin'), 'x')
+
+    const completed = await complete()
+    expect(completed.status).toBe('completed')
+    expect(completed.artifacts).toEqual([
+      { path: 'out/a.json', bytes: 7, sha256: sha('{"x":1}'), version: 1 },
+      { path: 'data.csv', bytes: 8, sha256: sha('a,b\n1,2\n'), version: 1 },
+      { path: 'arr.npy', bytes: 8, sha256: createHash('sha256').update(Buffer.from([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 1, 0])).digest('hex'), version: 1 },
+      { path: 'fig.png', bytes: 6, sha256: createHash('sha256').update(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])).digest('hex'), version: 1 },
+      { path: 'entry.py', bytes: 31, sha256: sha('import os\nimport json\nprint(1)\n'), version: 1 },
+      { path: 'plain.bin', bytes: 1, sha256: sha('x'), version: 1 },
+      { path: 'out/b.json', bytes: 2, sha256: sha('{}'), version: 1 },
+    ])
+    expect(durable(lead).tasks[0]?.artifacts).toEqual(completed.artifacts)
+    const reopened = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: completed.revision, action: 'reopen' })
+    expect(reopened).not.toHaveProperty('artifacts')
+    expect(durable(lead).tasks[0]).not.toHaveProperty('artifacts')
+  })
+
+  it('records supersession in completion order and retains each completed revision under the artifact root', async () => {
+    const dir = workspace()
+    const artifactRoot = join(workspace(), 'retained')
+    // The Lead records no cwd here, so paths resolve against the filesystem's own base.
+    const { ctx, lead } = await setup([], { artifactRoot }, dir, false)
+    // A completed task with no outputs has no artifacts to supersede.
+    const bare = await ctx.agentTeams.createTask(lead, { subject: 'bare', description: 'bare' })
+    const bareClaim = await ctx.agentTeams.updateTask(lead, { taskId: bare.id, expectedRevision: bare.revision, action: 'claim' })
+    await ctx.agentTeams.updateTask(lead, { taskId: bare.id, expectedRevision: bareClaim.revision, action: 'complete' })
+    const claim = async (task: TeamTaskView) =>
+      await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    const create = async (subject: string) =>
+      await claim(await ctx.agentTeams.createTask(lead, { subject, description: subject, outputs: [{ path: 'r.py', kind: 'python' }] }))
+    const complete = async (claimed: TeamTaskView, content: string) => {
+      writeFileSync(join(dir, 'r.py'), content)
+      return await ctx.agentTeams.updateTask(lead, { taskId: claimed.id, expectedRevision: claimed.revision, action: 'complete' })
+    }
+    const kept = (task: TeamTaskView) => `lead/${task.id}/${task.revision}/r.py`
+    const one = 'import os\n'
+    const two = 'import sys\n'
+    const three = 'import json\n'
+    const four = 'import re\n'
+    const record = (content: string, version: number) => ({ path: 'r.py', bytes: content.length, sha256: sha(content), version })
+
+    // Created first, completed second: the later completion is the newer version. Two live
+    // tasks cannot declare one path, so the earlier task takes r.py once the later one completed.
+    const pending = await ctx.agentTeams.createTask(lead, { subject: 'early', description: 'early', outputs: [{ path: 'other.py', kind: 'python' }] })
+    const late = await create('late')
+    const lateDone = await complete(late, one)
+    expect(lateDone.artifacts).toEqual([record(one, 1)])
+    expect(readFileSync(join(artifactRoot, kept(lateDone)), 'utf8')).toBe(one)
+    const early = await claim(await ctx.agentTeams.updateTask(lead, {
+      taskId: pending.id, expectedRevision: pending.revision, action: 'edit', outputs: [{ path: 'r.py', kind: 'python' }],
+    }))
+    expect(early.id < late.id).toBe(true)
+    const earlyDone = await complete(early, two)
+    expect(earlyDone.artifacts).toEqual([{
+      ...record(two, 2), supersedes: { task: late.id, sha256: sha(one) }, previousVersion: kept(lateDone),
+    }])
+    // The next completion supersedes the latest version, not the last-created task.
+    const third = await complete(await create('third'), three)
+    expect(third.artifacts).toEqual([{
+      ...record(three, 3), supersedes: { task: early.id, sha256: sha(two) }, previousVersion: kept(earlyDone),
+    }])
+    // Unchanged content takes a version but supersedes nothing.
+    const same = await complete(await create('same'), three)
+    expect(same.artifacts).toEqual([record(three, 4)])
+
+    // Completing a superseded task again keeps its earlier copy: each revision is retained apart.
+    const reopened = await ctx.agentTeams.updateTask(lead, { taskId: early.id, expectedRevision: earlyDone.revision, action: 'reopen' })
+    const reclaimed = await ctx.agentTeams.updateTask(lead, { taskId: early.id, expectedRevision: reopened.revision, action: 'claim' })
+    const redone = await complete(reclaimed, four)
+    expect(redone.artifacts).toEqual([{
+      ...record(four, 5), supersedes: { task: same.id, sha256: sha(three) }, previousVersion: kept(same),
+    }])
+    expect(readFileSync(join(artifactRoot, kept(earlyDone)), 'utf8')).toBe(two)
+    expect(readFileSync(join(artifactRoot, kept(redone)), 'utf8')).toBe(four)
+    expect(readFileSync(join(artifactRoot, third.artifacts![0]!.previousVersion!), 'utf8')).toBe(two)
+
+    // A refused completion retains nothing.
+    const refused = await create('refused')
+    writeFileSync(join(dir, 'r.py'), 'from . import x\n')
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: refused.id, expectedRevision: refused.revision, action: 'complete' }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_OUTPUT_MISSING' })
+    expect(existsSync(join(artifactRoot, 'lead', refused.id))).toBe(false)
+
+    // A superseded version that was not retained is not named.
+    unlinkSync(join(artifactRoot, kept(redone)))
+    const last = await complete(refused, one)
+    expect(last.artifacts![0]).toMatchObject({ version: 6, supersedes: { task: early.id } })
+    expect(last.artifacts![0]).not.toHaveProperty('previousVersion')
+  })
+
+  it('reads no outputs for a completion at a stale revision', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'deliver', description: 'deliver', outputs: [{ path: 'a.txt', kind: 'file' }] })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'hello')
+    const reads = vi.spyOn(ctx.get('fs')!, 'readBytes')
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'complete' }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+    expect(reads).not.toHaveBeenCalled()
+    expect((await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })).status)
+      .toBe('completed')
+  })
+
+  it('names the superseded copy that the previous completion is still writing', async () => {
+    const dir = workspace()
+    const artifactRoot = join(workspace(), 'retained')
+    const { ctx, lead } = await setup([], { artifactRoot }, dir)
+    const first = await ctx.agentTeams.createTask(lead, { subject: 'first', description: 'first', outputs: [{ path: 'a.txt', kind: 'file' }] })
+    const second = await ctx.agentTeams.createTask(lead, { subject: 'second', description: 'second', outputs: [{ path: 'b.txt', kind: 'file' }] })
+    const firstClaim = await ctx.agentTeams.updateTask(lead, { taskId: first.id, expectedRevision: first.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'first')
+    // While the first completion's copy is being written, the second task takes a.txt and completes.
+    let secondDone: Promise<TeamTaskView> | undefined
+    writes.hold = async () => {
+      writes.hold = undefined
+      secondDone = (async () => {
+        const edited = await ctx.agentTeams.updateTask(lead, {
+          taskId: second.id, expectedRevision: second.revision, action: 'edit', outputs: [{ path: 'a.txt', kind: 'file' }],
+        })
+        const claimed = await ctx.agentTeams.updateTask(lead, { taskId: second.id, expectedRevision: edited.revision, action: 'claim' })
+        writeFileSync(join(dir, 'a.txt'), 'later')
+        return await ctx.agentTeams.updateTask(lead, { taskId: second.id, expectedRevision: claimed.revision, action: 'complete' })
+      })()
+      // Settling the second completion waits for this copy, so it cannot finish first.
+      await Promise.race([secondDone, new Promise(resolve => setTimeout(resolve, 300))])
+    }
+    try {
+      const firstDone = await ctx.agentTeams.updateTask(lead, { taskId: first.id, expectedRevision: firstClaim.revision, action: 'complete' })
+      const kept = `lead/${first.id}/${firstDone.revision}/a.txt`
+      expect((await secondDone!).artifacts).toEqual([{
+        path: 'a.txt', bytes: 5, sha256: sha('later'), version: 2, supersedes: { task: first.id, sha256: sha('first') }, previousVersion: kept,
+      }])
+      expect(readFileSync(join(artifactRoot, kept), 'utf8')).toBe('first')
+    } finally {
+      writes.hold = undefined
+    }
+  })
+
+  it('keeps a completion when its retained copy cannot be written', async () => {
+    const dir = workspace()
+    const blocked = join(workspace(), 'blocked')
+    // A file where the artifact root's directories would go makes every copy fail.
+    writeFileSync(blocked, 'not a directory')
+    const { ctx, lead } = await setup([], { artifactRoot: blocked }, dir)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'deliver', description: 'deliver', outputs: [{ path: 'a.txt', kind: 'file' }] })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'hello')
+    const done = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+    expect(done).toMatchObject({ status: 'completed', artifacts: [{ path: 'a.txt', version: 1 }] })
+    expect(ctx.agentTeams.getTask(lead, task.id).status).toBe('completed')
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`could not retain the outputs of team task "${task.id}"`))
+  })
+
+  it('reads the outputs again when the task moved on after the early inspection', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const begun = await ctx.agentTeams.beginTask(lead, {
+      subject: 'the request', description: 'what the run was asked', outputs: [{ path: 'report.txt', kind: 'file' }],
+    })
+    writeFileSync(join(dir, 'report.txt'), 'first')
+    // A release and a claim committed while the early inspection reads the files change the revision the transaction sees.
+    const fs = ctx.get('fs')!
+    const readBytes = fs.readBytes.bind(fs)
+    let edited = false
+    const reads = vi.spyOn(fs, 'readBytes').mockImplementation(async (...args) => {
+      const bytes = await readBytes(...args)
+      if (!edited) {
+        edited = true
+        writeFileSync(join(dir, 'report.txt'), 'later')
+        const released = await ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: begun.revision, action: 'release' })
+        await ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: released.revision, action: 'claim' })
+      }
+      return bytes
+    })
+    const done = await ctx.agentTeams.markCompleted(lead, begun.id, lead.id)
+    expect(done).toMatchObject({ status: 'completed', revision: begun.revision + 3, artifacts: [{ sha256: sha('later') }] })
+    expect(reads).toHaveBeenCalledTimes(2)
+  })
+
+  it('scans Python imports for workspace modules, tolerating malformed import lines', () => {
+    expect(pythonImports('import os, sibling,\nfrom .pkg import x\nfrom helper.sub import thing\nimport json as j\nprint(1)\n'))
+      .toEqual(['os', 'sibling', '.', 'helper', 'json'])
+  })
+
+  it('cannot complete a task with declared outputs without the fs service', async () => {
+    const { ctx, lead } = await setup([])
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'deliver', description: 'deliver', outputs: [{ path: 'a.txt', kind: 'file' }] })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' }))
+      .rejects.toMatchObject({ code: 'TEAM_OUTPUTS_UNCHECKABLE' })
+  })
+
+  it('carries edge instructions into the brief and mails the brief to a reassigned member', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([
+      textResponse('mate initial'), textResponse('lead reads the settlement'),
+      textResponse('brief received'), textResponse('lead reads the settlement'),
+      textResponse('notice received'), textResponse('lead reads the settlement'),
+    ], {}, dir)
+    const source = await ctx.agentTeams.createTask(lead, { subject: 'source', description: 'source', outputs: [{ path: 'a.txt', kind: 'file' }] })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: source.id, expectedRevision: source.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'hello')
+    await ctx.agentTeams.updateTask(lead, { taskId: source.id, expectedRevision: claimed.revision, action: 'complete' })
+
+    await expect(ctx.agentTeams.createTask(lead, {
+      subject: 'bad', description: 'bad', blockedBy: [source.id], edgeInstructions: { 'task-9': 'nope' },
+    })).rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    const consumer = await ctx.agentTeams.createTask(lead, {
+      subject: 'consumer', description: 'use the source', blockedBy: [source.id], edgeInstructions: { [source.id]: 'read a.txt' },
+    })
+    expect(consumer.edgeInstructions).toEqual({ [source.id]: 'read a.txt' })
+    const rewired = await ctx.agentTeams.updateTask(lead, {
+      taskId: consumer.id, expectedRevision: consumer.revision, action: 'set_dependencies', blockedBy: [source.id],
+    })
+    expect(rewired).not.toHaveProperty('edgeInstructions')
+    const restored = await ctx.agentTeams.updateTask(lead, {
+      taskId: consumer.id, expectedRevision: rewired.revision, action: 'set_dependencies', blockedBy: [source.id], edgeInstructions: { [source.id]: 'read a.txt' },
+    })
+    const briefed = await ctx.agentTeams.updateTask(lead, { taskId: consumer.id, expectedRevision: restored.revision, action: 'claim' })
+    expect(briefed.brief).toBe([
+      `Task ${consumer.id}: consumer`,
+      'use the source',
+      '',
+      'Inputs:',
+      `- ${source.id} "source" (completed): a.txt (5 bytes, sha256 ${sha('hello').slice(0, 12)}); instruction: read a.txt`,
+      '',
+      'Outputs (definition of done; complete is refused until every non-optional one exists on disk and passes its check):',
+      '- none declared',
+    ].join('\n'))
+    const released = await ctx.agentTeams.updateTask(lead, { taskId: consumer.id, expectedRevision: briefed.revision, action: 'release' })
+    expect(released).not.toHaveProperty('brief')
+
+    const started = await spawn(ctx, lead, 'mate')
+    await vi.waitFor(() => { expect(ctx.agentTeams.listMembers(lead)[1]?.lastStop).toBe('completed') })
+    const assigned = await ctx.agentTeams.updateTask(lead, {
+      taskId: consumer.id, expectedRevision: released.revision, action: 'reassign', owner: 'mate',
+    })
+    expect(assigned.brief).toContain(`Task ${consumer.id}: consumer`)
+    await vi.waitFor(() => { expect(durable(lead).pendingMessages).toEqual([]) }, { timeout: 5_000 })
+    const mail = (await storedEvents(ctx, started.member.id))
+      .filter((event): event is SessionEvent<'user/message'> => event.type === 'user/message' && event.data.source.kind === 'team-message')
+      .map(event => event.data.content.map(block => block.type === 'text' ? block.text : '').join(''))
+    expect(mail.some(text => text.includes(`You were assigned ${consumer.id} by the Lead.`) && text.includes('instruction: read a.txt'))).toBe(true)
+    // Reassigning to the Lead itself hands the brief back without mail.
+    const unassigned = await ctx.agentTeams.updateTask(lead, { taskId: consumer.id, expectedRevision: assigned.revision, action: 'reassign' })
+    const toLead = await ctx.agentTeams.updateTask(lead, { taskId: consumer.id, expectedRevision: unassigned.revision, action: 'reassign', owner: 'lead' })
+    expect(toLead.brief).toContain('Inputs:')
+    // The only mail still in flight is the notice that the task was taken from the member.
+    await vi.waitFor(() => { expect(durable(lead).pendingMessages).toEqual([]) }, { timeout: 5_000 })
+    expect((await storedEvents(ctx, started.member.id))
+      .filter(event => event.type === 'user/message' && event.data.source.kind === 'team-message')).toHaveLength(2)
+  })
+
+  it('warns when the brief mail cannot be sent', async () => {
+    const { ctx, lead } = await setup([textResponse('mate initial')])
+    await spawn(ctx, lead, 'mate')
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    vi.spyOn(teamInternals(ctx).mailbox, 'send').mockRejectedValueOnce(new Error('mailbox closed'))
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'work', description: 'work' })
+    await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'reassign', owner: 'mate' })
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not mail the brief')) })
+  })
+
+  it('mails a short notice in place of a brief over the message limit, and warns when that does not fit either', async () => {
+    const { ctx, lead } = await setup([
+      textResponse('mate initial'), textResponse('lead reads the settlement'),
+      textResponse('notice received'), textResponse('lead reads the settlement'),
+    ], { maxMessageBytes: 400 })
+    const started = await spawn(ctx, lead, 'mate')
+    await vi.waitFor(() => { expect(ctx.agentTeams.listMembers(lead)[1]?.lastStop).toBe('completed') })
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'work', description: 'long '.repeat(200) })
+    await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'reassign', owner: 'mate' })
+    await vi.waitFor(async () => {
+      const mail = (await storedEvents(ctx, started.member.id))
+        .filter((event): event is SessionEvent<'user/message'> => event.type === 'user/message' && event.data.source.kind === 'team-message')
+        .map(event => event.data.content.map(block => block.type === 'text' ? block.text : '').join(''))
+      expect(mail.some(text => text.includes(`You were assigned ${task.id} by the Lead. Its brief is too large to mail; read the task with team_task_get.`)))
+        .toBe(true)
+    }, { timeout: 5_000 })
+
+    const tiny = await setup([textResponse('mate initial')], { maxMessageBytes: 1 })
+    await spawn(tiny.ctx, tiny.lead, 'mate')
+    const warn = vi.spyOn(tiny.ctx.logger, 'warn').mockImplementation(() => {})
+    const other = await tiny.ctx.agentTeams.createTask(tiny.lead, { subject: 'work', description: 'work' })
+    await tiny.ctx.agentTeams.updateTask(tiny.lead, { taskId: other.id, expectedRevision: other.revision, action: 'reassign', owner: 'mate' })
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not mail the brief')) })
   })
 })
