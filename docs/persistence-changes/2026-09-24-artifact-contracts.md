@@ -9,7 +9,7 @@ English | [中文](2026-09-24-artifact-contracts.zh.md)
 
 ## Summary
 
-Adds output contracts, recorded artifacts, and edge instructions to team/task.
+Adds output contracts, recorded artifacts, edge instructions, and the harness-declared-outputs flag to team/task.
 
 ## Table of Contents
 
@@ -28,14 +28,14 @@ baseline: false
 changes:
   - root: "event:team/task"
     previous: "2026-09-23-member-turn-outcomes"
-    after: "b6af239e3ffc041f6f208df2ffc5bb7dad8010148e2bbd9e0e7d2d4e73408bc7"
+    after: "b51b184120d31bff569ee40a416b35c7f5de689a0b70dc4e68469072ca0ce447"
     decision: same-version
 ```
 
 <a id="compatibility"></a>
 ## Compatibility
 
-Existing team/task records remain valid: `outputs`, `artifacts`, and `edgeInstructions` are optional and absent from every earlier record, and the version-2 declaration is unchanged. New records may carry declared output contracts, per-blocker instructions whose keys name current blockers, and, on the `completed` variant only, the artifacts recorded at completion, each with a positive per-path `version` that orders a path's artifacts by completion. A reader that predates the fields ignores them.
+Existing team/task records remain valid: `outputs`, `outputsByHarness`, `artifacts`, and `edgeInstructions` are optional and absent from every earlier record, and the version-2 declaration is unchanged. New records may carry declared output contracts, per-blocker instructions whose keys name current blockers, and, on the `completed` variant only, the artifacts recorded at completion, each with a positive per-path `version` that orders a path's artifacts by completion. `outputsByHarness: true` marks outputs the harness declared for a run's task and is valid only beside a non-empty `outputs`. A reader that predates the fields ignores them.
 
 <a id="verification"></a>
 ## Verification

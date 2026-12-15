@@ -6,7 +6,7 @@
       "kind": "event",
       "event": "team/task",
       "surface": false,
-      "digest": "b6af239e3ffc041f6f208df2ffc5bb7dad8010148e2bbd9e0e7d2d4e73408bc7",
+      "digest": "b51b184120d31bff569ee40a416b35c7f5de689a0b70dc4e68469072ca0ce447",
       "schema": {
         "root": 0,
         "nodes": [
@@ -20,7 +20,7 @@
               },
               {
                 "name": "ignorable",
-                "type": 48,
+                "type": 43,
                 "optional": true
               },
               {
@@ -171,7 +171,7 @@
               },
               {
                 "name": "version",
-                "type": 47,
+                "type": 48,
                 "optional": false
               }
             ],
@@ -181,10 +181,10 @@
             "kind": "union",
             "types": [
               15,
-              43,
               44,
               45,
-              46
+              46,
+              47
             ]
           },
           {
@@ -228,6 +228,11 @@
               {
                 "name": "outputs",
                 "type": 29,
+                "optional": true
+              },
+              {
+                "name": "outputsByHarness",
+                "type": 43,
                 "optional": true
               },
               {
@@ -499,6 +504,10 @@
             "element": 40
           },
           {
+            "kind": "literal",
+            "value": true
+          },
+          {
             "kind": "object",
             "properties": [
               {
@@ -539,6 +548,11 @@
               {
                 "name": "outputs",
                 "type": 29,
+                "optional": true
+              },
+              {
+                "name": "outputsByHarness",
+                "type": 43,
                 "optional": true
               },
               {
@@ -618,6 +632,11 @@
                 "optional": true
               },
               {
+                "name": "outputsByHarness",
+                "type": 43,
+                "optional": true
+              },
+              {
                 "name": "ownerId",
                 "type": 5,
                 "optional": false
@@ -681,6 +700,11 @@
               {
                 "name": "outputs",
                 "type": 29,
+                "optional": true
+              },
+              {
+                "name": "outputsByHarness",
+                "type": 43,
                 "optional": true
               },
               {
@@ -750,6 +774,11 @@
                 "optional": true
               },
               {
+                "name": "outputsByHarness",
+                "type": 43,
+                "optional": true
+              },
+              {
                 "name": "revision",
                 "type": 6,
                 "optional": false
@@ -775,10 +804,6 @@
           {
             "kind": "literal",
             "value": 3
-          },
-          {
-            "kind": "literal",
-            "value": true
           },
           {
             "kind": "literal",

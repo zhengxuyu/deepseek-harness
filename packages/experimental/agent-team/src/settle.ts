@@ -37,10 +37,15 @@ export interface AcceptedOutput {
   readonly sha256: string
 }
 
-/** The result of reading every declared output: what passed, and why each non-optional failure failed. */
+/**
+ * The result of reading every declared output: what passed, why each
+ * non-optional output failed, and each optional output that was on disk but
+ * failed its check (a missing optional output is neither).
+ */
 export interface OutputInspection {
   readonly accepted: readonly AcceptedOutput[]
   readonly failures: readonly string[]
+  readonly warnings: readonly string[]
 }
 
 /** What turning an inspection into artifact records needs from the board. */
@@ -57,6 +62,8 @@ export interface OutputSettlementContext {
 /** The artifacts to record, and the copy to make under the artifact root after the completion is committed. */
 export interface OutputSettlement {
   readonly artifacts: TaskArtifact[]
+  /** The inspection's optional outputs that were present but not acceptable, and so not recorded. */
+  readonly warnings: readonly string[]
   /** Copy the accepted bytes under the artifact root; a no-op without one. */
   readonly retain: () => Promise<void>
 }
@@ -79,7 +86,9 @@ function startsWith(bytes: Uint8Array, magic: readonly number[]): boolean {
  */
 export function pythonImports(source: string): string[] {
   const names = new Set<string>()
-  for (const line of source.split('\n')) {
+  // Triple-quoted strings (docstrings above all) are text, not code; an import written in one imports nothing.
+  const code = source.replaceAll(/("""|''')[\s\S]*?(?:\1|$)/gu, '')
+  for (const line of code.split('\n')) {
     const [, fromName] = /^\s*from\s+(\.+|[A-Za-z_]\w*)[\w.]*\s+import\b/u.exec(line) ?? []
     if (fromName !== undefined) {
       names.add(fromName.startsWith('.') ? '.' : fromName)
@@ -114,11 +123,11 @@ async function exists(path: string): Promise<boolean> {
 async function inspectOne(
   context: OutputInspectionContext,
   contract: ArtifactContract,
-): Promise<{ failure: string } | { accepted: AcceptedOutput }> {
+): Promise<{ failure: string; missing?: true } | { accepted: AcceptedOutput }> {
   const { fs, cwd } = context
   const target: FsTarget = await fs.resolve(contract.path, cwd === undefined ? {} : { cwd })
   const info: FsInfo | undefined = await fs.stat(target)
-  if (info === undefined) return { failure: `${contract.path}: declared, not produced` }
+  if (info === undefined) return { failure: `${contract.path}: declared, not produced`, missing: true }
   if (info.type !== 'file') return { failure: `${contract.path}: is a ${info.type}, not a file` }
   /* v8 ignore next -- the local backend always reports a regular file's size; the limit serves backends that do not. */
   const size = info.size ?? context.maxOutputBytes
@@ -198,20 +207,23 @@ function retainedPath(teamId: TeamId, task: TeamTaskSnapshot['id'], revision: nu
  * Read every declared output and check it against its contract. Touches only
  * the workspace, so the board runs it outside its transaction.
  * @param context - the filesystem, workspace, declared outputs, and read limit.
- * @returns the accepted outputs, and a failure per unacceptable non-optional one.
+ * @returns the accepted outputs, a failure per unacceptable non-optional one, and a warning per optional one present but unacceptable.
  */
 export async function inspectOutputs(context: OutputInspectionContext): Promise<OutputInspection> {
   const accepted: AcceptedOutput[] = []
   const failures: string[] = []
+  const warnings: string[] = []
   for (const contract of context.outputs) {
     const result = await inspectOne(context, contract)
     if ('accepted' in result) {
       accepted.push(result.accepted)
     } else if (contract.optional !== true) {
       failures.push(result.failure)
+    } else if (result.missing !== true) {
+      warnings.push(`${result.failure} (optional, so not recorded)`)
     }
   }
-  return { accepted, failures }
+  return { accepted, failures, warnings }
 }
 
 /**
@@ -263,6 +275,7 @@ export async function settleOutputs(context: OutputSettlementContext): Promise<O
   }
   return {
     artifacts,
+    warnings: inspection.warnings,
     async retain() {
       if (artifactRoot === undefined) return
       for (const output of inspection.accepted) {

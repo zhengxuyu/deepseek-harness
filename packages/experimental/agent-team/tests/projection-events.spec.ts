@@ -303,7 +303,13 @@ describe('Agent Teams projection events', () => {
       version: 3, teamId: TEAM, task: taskV3({ id: TeamTaskId('task-2'), blockedBy: [TeamTaskId('task-1')], edgeInstructions: { 'task-1': 'read it' } }),
     }, SessionSeq(2))
     expect(projectTeam(ROOT, [first, done, second]).tasks[1]).toMatchObject({ edgeInstructions: { 'task-1': 'read it' } })
+    const byHarness = event('team/task', {
+      version: 3, teamId: TEAM, task: taskV3({ status: 'in_progress', ownerId: SessionId('owner'), outputs: [contract], outputsByHarness: true }),
+    }, SessionSeq(0))
+    expect(projectTeam(ROOT, [byHarness]).tasks[0]).toMatchObject({ outputsByHarness: true })
     for (const invalid of [
+      taskV3({ outputsByHarness: true }),
+      taskV3({ outputs: [contract], outputsByHarness: false }),
       taskV3({ artifacts: [artifact] }),
       taskV3({ edgeInstructions: { 'task-7': 'nope' } }),
       taskV3({ status: 'completed', ownerId: SessionId('owner'), artifacts: [{ ...artifact, sha256: 'xyz' }] }),

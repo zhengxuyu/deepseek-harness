@@ -151,8 +151,9 @@ export interface ArtifactContract {
   /**
    * `file` must exist and be non-empty; `json` must parse and, with `schema`,
    * validate; `csv` needs a header line and at least one row; `npy` and
-   * `image` must carry their format's magic bytes; `python` must have no
-   * import line naming a module defined beside it, so it runs alone.
+   * `image` must carry their format's magic bytes; `python` is a standalone
+   * entry file: no import (outside string literals) may name a module defined
+   * beside it, so a multi-file program is declared as `file` instead.
    */
   readonly kind: ArtifactKind
   /** JSON Schema (the subset `@deepseek-ai/dsh-tools` enforces) a `json` output must satisfy. */
@@ -191,6 +192,12 @@ export interface TeamTaskFields {
   readonly writeScopes: string[]
   /** Files the task must produce; absent means none declared. */
   readonly outputs?: ArtifactContract[]
+  /**
+   * Present when the harness declared {@link outputs} for a run it started
+   * (`trackRun`): no member may edit those outputs or delete the task. Kept on
+   * the record so the rule outlives the process that declared them.
+   */
+  readonly outputsByHarness?: true
   /**
    * The revision that last changed `subject` or `description`; absent while
    * the task still has the text it was created with. Two attempts with the
@@ -306,8 +313,14 @@ export interface TeamTaskView {
   readonly edgeInstructions?: Record<string, string>
   readonly outputs: ArtifactContract[]
   readonly artifacts?: TaskArtifact[]
-  /** The harness-composed brief for the owner, present on the result of `claim` and of `reassign` to a member. */
+  /** The harness-composed brief for the owner, present on the result of `claim`; a member a task is reassigned to gets it by mail. */
   readonly brief?: string
+  /**
+   * On the result of `complete`: each optional output that was on disk but
+   * failed its kind's check, and was therefore not recorded. A missing
+   * optional output is not reported.
+   */
+  readonly outputWarnings?: string[]
   readonly ready: boolean
   readonly writeScopeWarnings: string[]
 }

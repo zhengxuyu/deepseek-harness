@@ -2676,6 +2676,7 @@ describe('Artifact contracts', () => {
     for (const [outputs, code] of [
       [[{ path: '../escape.txt', kind: 'file' }], 'TEAM_INVALID_ARGUMENT'],
       [[{ path: 'a.txt', kind: 'file' }, { path: './a.txt', kind: 'file' }], 'TEAM_INVALID_ARGUMENT'],
+      [[{ path: 'a.txt', kind: 'file' }, { path: 'A.TXT', kind: 'file' }], 'TEAM_INVALID_ARGUMENT'],
       [[{ path: 'a.csv', kind: 'csv', schema: { type: 'object' } }], 'TEAM_INVALID_ARGUMENT'],
       [[{ path: 'a.json', kind: 'json', schema: { type: 'nonsense' } }], 'TEAM_INVALID_ARGUMENT'],
     ] as const) {
@@ -2688,6 +2689,9 @@ describe('Artifact contracts', () => {
     expect(first.outputs).toEqual([{ path: 'out/a.json', kind: 'json', schema: { type: 'object' }, optional: false }])
     expect(durable(lead).tasks[1]?.outputs).toEqual(first.outputs)
     await expect(ctx.agentTeams.createTask(lead, { subject: 'second', description: 'second', outputs: [{ path: 'out/a.json', kind: 'file' }] }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_OUTPUT_CONFLICT' })
+    // On a case-insensitive filesystem these name the same file.
+    await expect(ctx.agentTeams.createTask(lead, { subject: 'second', description: 'second', outputs: [{ path: 'Out/A.json', kind: 'file' }] }))
       .rejects.toMatchObject({ code: 'TEAM_TASK_OUTPUT_CONFLICT' })
     const other = await ctx.agentTeams.createTask(lead, { subject: 'other', description: 'other', outputs: [{ path: 'b.txt', kind: 'file' }] })
     await expect(ctx.agentTeams.updateTask(lead, {
@@ -2725,7 +2729,10 @@ describe('Artifact contracts', () => {
     const begun = await ctx.agentTeams.beginTask(lead, {
       subject: 'the request', description: 'what the run was asked', outputs: [{ path: 'report.txt', kind: 'file' }],
     })
+    expect(durable(lead).tasks[0]).toMatchObject({ outputsByHarness: true })
     const released = await ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: begun.revision, action: 'release' })
+    // The record keeps that the harness declared the outputs, so the rule holds after a restart as well.
+    expect(durable(lead).tasks[0]).toMatchObject({ status: 'pending', outputsByHarness: true })
     for (const request of [{ action: 'edit', outputs: [] }, { action: 'delete' }] as const) {
       await expect(ctx.agentTeams.updateTask(lead, { taskId: begun.id, expectedRevision: released.revision, ...request }))
         .rejects.toMatchObject({ code: 'TEAM_TASK_INVALID_TRANSITION' })
@@ -2829,6 +2836,8 @@ describe('Artifact contracts', () => {
 
     const completed = await complete()
     expect(completed.status).toBe('completed')
+    // notes.txt is optional and missing: nothing to warn about.
+    expect(completed).not.toHaveProperty('outputWarnings')
     expect(completed.artifacts).toEqual([
       { path: 'out/a.json', bytes: 7, sha256: sha('{"x":1}'), version: 1 },
       { path: 'data.csv', bytes: 8, sha256: sha('a,b\n1,2\n'), version: 1 },
@@ -3013,6 +3022,46 @@ describe('Artifact contracts', () => {
       .toEqual(['os', 'sibling', '.', 'helper', 'json'])
   })
 
+  it('does not count an import written inside a triple-quoted string', () => {
+    expect(pythonImports('"""Usage:\nimport sibling\n"""\nimport os\nHELP = \'\'\'\nfrom helper import x\n\'\'\'\nimport json\n'))
+      .toEqual(['os', 'json'])
+    // An unterminated string runs to the end of the file, as Python would refuse to parse it anyway.
+    expect(pythonImports('import os\n"""\nimport sibling\n')).toEqual(['os'])
+  })
+
+  it('reports an optional output that exists but fails its check, and records only the acceptable ones', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const task = await ctx.agentTeams.createTask(lead, {
+      subject: 'deliver', description: 'deliver', outputs: [
+        { path: 'a.txt', kind: 'file' },
+        { path: 'extra.json', kind: 'json', optional: true },
+        { path: 'absent.csv', kind: 'csv', optional: true },
+      ],
+    })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'a')
+    writeFileSync(join(dir, 'extra.json'), '{bad')
+    const completed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+    expect(completed.artifacts?.map(artifact => artifact.path)).toEqual(['a.txt'])
+    expect(completed.outputWarnings).toEqual([expect.stringMatching(/^extra\.json: is not valid JSON .* \(optional, so not recorded\)$/u)])
+    expect(durable(lead).tasks[0]).not.toHaveProperty('outputWarnings')
+  })
+
+  it('logs an optional output the harness completion leaves unrecorded', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const begun = await ctx.agentTeams.beginTask(lead, {
+      subject: 'the request', description: 'what the run was asked', outputs: [{ path: 'report.txt', kind: 'file' }, { path: 'fig.png', kind: 'image', optional: true }],
+    })
+    writeFileSync(join(dir, 'report.txt'), 'done')
+    writeFileSync(join(dir, 'fig.png'), 'not an image')
+    expect(await ctx.agentTeams.markCompleted(lead, begun.id, lead.id)).toMatchObject({ status: 'completed', artifacts: [{ path: 'report.txt' }] })
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(
+      new RegExp(`^Agent Teams completed team task "${begun.id}" without an optional output: fig\\.png: is not a PNG`, 'u')))
+  })
+
   it('cannot complete a task with declared outputs without the fs service', async () => {
     const { ctx, lead } = await setup([])
     const task = await ctx.agentTeams.createTask(lead, { subject: 'deliver', description: 'deliver', outputs: [{ path: 'a.txt', kind: 'file' }] })
@@ -3066,7 +3115,8 @@ describe('Artifact contracts', () => {
     const assigned = await ctx.agentTeams.updateTask(lead, {
       taskId: consumer.id, expectedRevision: released.revision, action: 'reassign', owner: 'mate',
     })
-    expect(assigned.brief).toContain(`Task ${consumer.id}: consumer`)
+    // The Lead's result leaves the brief out: the assignee gets it by mail.
+    expect(assigned).not.toHaveProperty('brief')
     await vi.waitFor(() => { expect(durable(lead).pendingMessages).toEqual([]) }, { timeout: 5_000 })
     const mail = (await storedEvents(ctx, started.member.id))
       .filter((event): event is SessionEvent<'user/message'> => event.type === 'user/message' && event.data.source.kind === 'team-message')

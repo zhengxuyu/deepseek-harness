@@ -93,6 +93,11 @@ function closed(task: TeamTaskSnapshot, ended: TeamTaskAttemptEnd, reason: strin
   return { ...rest, attempts: [...task.attempts ?? [], attempt] }
 }
 
+/** One output path as a filesystem that ignores case and Unicode normalization sees it. */
+function outputKey(path: string): string {
+  return path.normalize('NFC').toLowerCase()
+}
+
 /** The task returned to `pending`, with no owner and no cause; its ownership, if any, becomes an attempt. */
 function pending(task: TeamTaskSnapshot, ended: TeamTaskAttemptEnd, reason: string | undefined): PendingTeamTask {
   return { ...closed(task, ended, reason), status: 'pending' }
@@ -138,6 +143,8 @@ export interface DisplacedOwner {
 export interface TeamTaskUpdate {
   readonly view: TeamTaskView
   readonly displaced?: DisplacedOwner
+  /** The brief for the member a `reassign` gave the task to, which the Lead's result leaves out: only the assignee reads it. */
+  readonly brief?: string
 }
 
 /** What a new task adds to its id, revision, and text: the pending or the in-progress variant's remaining fields. */
@@ -179,17 +186,10 @@ interface HeldSettlement extends OutputSettlement {
 }
 
 /** The settlement of a task that declares no outputs: nothing to record, copy, or wait for. */
-const NOTHING_TO_RETAIN: HeldSettlement = { artifacts: [], retain: async () => {}, release: () => {} }
+const NOTHING_TO_RETAIN: HeldSettlement = { artifacts: [], warnings: [], retain: async () => {}, release: () => {} }
 
 /** Owns Team task limits, authorization, transitions, and derived views. */
 export class TeamTaskBoard {
-  /**
-   * Tasks whose outputs the harness declared through {@link trackRun} in this
-   * process. A member may neither edit those outputs nor delete the task: the
-   * deployment that started the run decides what it must produce.
-   */
-  private readonly harnessOutputs = new Set<TeamTaskId>()
-
   /** Per Lead, the copies under the artifact root that committed completions are still writing. */
   private readonly retaining = new Map<SessionId, Promise<void>>()
 
@@ -230,18 +230,19 @@ export class TeamTaskBoard {
    * @returns the revision-one task view.
    */
   async trackRun(root: Agent, request: TrackedRunRequest): Promise<TeamTaskView> {
-    const view = await this.record(root, request, () => {
+    // The deployment that started the run decides what it must produce: the
+    // record keeps that the harness declared these outputs, so no member may
+    // edit them or delete the task, in this process or a later one.
+    return await this.record(root, request, () => {
       const outputs = this.outputs(request.outputs ?? [])
       return {
         status: 'in_progress',
         ownerId: request.ownerId,
         blockedBy: [],
         writeScopes: [],
-        ...outputs.length === 0 ? {} : { outputs },
+        ...outputs.length === 0 ? {} : { outputs, outputsByHarness: true },
       }
     })
-    if (view.outputs.length > 0) this.harnessOutputs.add(view.id)
-    return view
   }
 
   /**
@@ -255,11 +256,16 @@ export class TeamTaskBoard {
   async completeRun(root: Agent, id: TeamTaskId, ownerId: SessionId): Promise<TeamTaskView> {
     const early = await this.inspectEarly(root, id)
     let settlement: HeldSettlement | undefined
+    let warnings: readonly string[] = []
     try {
       const view = await this.transition(root, id, ownerId, async (current, state) => {
         settlement = await this.settle(root, state, current, early)
+        warnings = settlement.warnings
         return completed(current, settlement.artifacts)
       })
+      for (const warning of warnings) {
+        this.host.warn(`Agent Teams completed team task "${view.id}" without an optional output: ${warning}`)
+      }
       await this.retain(view.id, settlement)
       return view
     } finally {
@@ -414,7 +420,7 @@ export class TeamTaskBoard {
             && request.outputs === undefined) {
             throw new TeamError('task edit requires subject, description, write_scopes, or outputs', 'TEAM_INVALID_ARGUMENT')
           }
-          if (request.outputs !== undefined && this.harnessOutputs.has(current.id)) {
+          if (request.outputs !== undefined && current.outputsByHarness === true) {
             throw new TeamError(
               `the outputs of team task "${current.id}" were declared by the harness and cannot be edited`,
               'TEAM_TASK_INVALID_TRANSITION',
@@ -475,7 +481,7 @@ export class TeamTaskBoard {
         case 'delete': {
           authorizeOwner()
           this.assertEditable(current, 'deleted')
-          if (this.harnessOutputs.has(current.id)) {
+          if (current.outputsByHarness === true) {
             throw new TeamError(
               `team task "${current.id}" carries outputs the harness declared and cannot be deleted`,
               'TEAM_TASK_INVALID_TRANSITION',
@@ -501,14 +507,22 @@ export class TeamTaskBoard {
       this.assertOutputsFree(state, task)
       await this.journal.appendAndFlush(root, 'team/task', { version: 3, teamId: TeamId(root.id), task })
       const committed = this.taskView(root, state, task)
-      // Starting work is where the owner reads what it is working to.
+      // Starting work is where the owner reads what it is working to. The
+      // brief goes to whoever now owns the task: back to the caller that
+      // claimed it or reassigned it to itself, and otherwise to the assignee
+      // (mailed by the caller of update), not into the Lead's own result.
+      const warnings = settlement?.warnings ?? []
       const starts = request.action === 'claim' || (request.action === 'reassign' && task.ownerId !== undefined)
-      const view = starts ? { ...committed, brief: taskBrief(state, task) } : committed
-      if (action === undefined || !isOutstanding(current) || owner) return { view }
+      const toCaller = starts && task.ownerId === caller.id
+      const view = toCaller
+        ? { ...committed, brief: taskBrief(state, task) }
+        : warnings.length > 0 ? { ...committed, outputWarnings: [...warnings] } : committed
+      const handOver = starts && !toCaller ? { brief: taskBrief(state, task) } : {}
+      if (action === undefined || !isOutstanding(current) || owner) return { view, ...handOver }
       const ownerId = current.ownerId
       const idle = !state.tasks.some(other => other.id !== current.id && isOutstanding(other) && other.ownerId === ownerId)
       const ownerName = this.ownerName(root, state, ownerId)
-      return { view, displaced: { ownerId, ownerName, idle, action, ...reason === undefined ? {} : { reason } } }
+      return { view, ...handOver, displaced: { ownerId, ownerName, idle, action, ...reason === undefined ? {} : { reason } } }
     })
     try {
       const update = await committing
@@ -641,13 +655,18 @@ export class TeamTaskBoard {
     })
   }
 
-  /** Refuse an output path another task may still produce: two live nodes cannot claim one file. */
+  /**
+   * Refuse an output path another task may still produce: two live nodes
+   * cannot claim one file. Paths are compared case-insensitively, since on a
+   * case-insensitive filesystem `Out.json` and `out.json` are one file.
+   */
   private assertOutputsFree(state: TeamState, task: TeamTaskSnapshot): void {
     if (task.outputs === undefined || !taskUncollected(task.status)) return
     for (const contract of task.outputs) {
+      const key = outputKey(contract.path)
       const other = state.tasks.find(candidate =>
         candidate.id !== task.id && taskUncollected(candidate.status)
-        && (candidate.outputs ?? []).some(item => item.path === contract.path))
+        && (candidate.outputs ?? []).some(item => outputKey(item.path) === key))
       if (other !== undefined) {
         throw new TeamError(`output ${JSON.stringify(contract.path)} is already declared by live task "${other.id}"`, 'TEAM_TASK_OUTPUT_CONFLICT')
       }
@@ -665,8 +684,8 @@ export class TeamTaskBoard {
       } catch (error: unknown) {
         throw new TeamError(`invalid workspace-relative output path ${JSON.stringify(contract.path)}`, 'TEAM_INVALID_ARGUMENT', { cause: error })
       }
-      if (seen.has(path)) throw new TeamError(`duplicate output ${JSON.stringify(path)}`, 'TEAM_INVALID_ARGUMENT')
-      seen.add(path)
+      if (seen.has(outputKey(path))) throw new TeamError(`duplicate output ${JSON.stringify(path)}`, 'TEAM_INVALID_ARGUMENT')
+      seen.add(outputKey(path))
       if (contract.schema !== undefined) {
         if (contract.kind !== 'json') throw new TeamError(`output ${JSON.stringify(path)}: only a json output takes a schema`, 'TEAM_INVALID_ARGUMENT')
         try {

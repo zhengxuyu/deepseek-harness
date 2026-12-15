@@ -134,6 +134,7 @@ const teamTaskFields = {
   edgeInstructions: z.record(z.string(), z.string()).optional(),
   writeScopes: z.array(z.string()),
   outputs: z.array(artifactContractSchema).optional(),
+  outputsByHarness: z.literal(true).optional(),
   goalRevision: positiveSafeInteger.optional(),
   attempts: z.array(teamTaskAttemptSchema).min(1).optional(),
 }
@@ -162,6 +163,9 @@ const teamTaskSnapshotSchema = z.discriminatedUnion('status', [
 ]).refine(
   task => task.status !== 'lost' || task.ownerStop === undefined || task.lostCause === 'owner-failed',
   { message: 'ownerStop requires the owner-failed cause' },
+).refine(
+  task => task.outputsByHarness === undefined || (task.outputs ?? []).length > 0,
+  { message: 'outputsByHarness requires declared outputs' },
 ).refine(
   task => task.edgeInstructions === undefined || Object.keys(task.edgeInstructions).every(id => task.blockedBy.includes(toTeamTaskId(id))),
   { message: 'edgeInstructions may name only blockers' },

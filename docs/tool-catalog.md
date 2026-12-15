@@ -2141,7 +2141,7 @@ Create one unowned pending task on the shared Team task board. outputs is the de
           },
           "kind": {
             "type": "string",
-            "description": "file: exists and non-empty; json: parses and matches schema when given; csv: has a header and rows; npy and image: format magic bytes; python: an entry file that imports no workspace module, so it runs alone.",
+            "description": "file: exists and non-empty; json: parses and matches schema when given; csv: has a header and rows; npy and image: format magic bytes; python: a standalone script that imports no module defined beside it (declare a multi-file program as file).",
             "enum": [
               "file",
               "json",
@@ -2326,7 +2326,7 @@ Compare-and-set a shared task action using the latest revision from team_task_ge
           },
           "kind": {
             "type": "string",
-            "description": "file: exists and non-empty; json: parses and matches schema when given; csv: has a header and rows; npy and image: format magic bytes; python: an entry file that imports no workspace module, so it runs alone.",
+            "description": "file: exists and non-empty; json: parses and matches schema when given; csv: has a header and rows; npy and image: format magic bytes; python: a standalone script that imports no module defined beside it (declare a multi-file program as file).",
             "enum": [
               "file",
               "json",

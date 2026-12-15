@@ -7163,7 +7163,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TeamTaskView',
-    declaration: 'export interface TeamTaskView {\n    readonly id: TeamTaskId;\n    readonly revision: number;\n    readonly subject: string;\n    readonly description: string;\n    readonly status: TeamTaskStatus;\n    readonly blockedBy: TeamTaskId[];\n    readonly writeScopes: string[];\n    readonly ownerName?: string;\n    readonly lostCause?: TeamTaskLostCause;\n    readonly goalRevision?: number;\n    readonly attempts?: TeamTaskAttemptView[];\n    readonly ownerStop?: TeamStopReason;\n    readonly edgeInstructions?: Record<string, string>;\n    readonly outputs: ArtifactContract[];\n    readonly artifacts?: TaskArtifact[];\n    readonly brief?: string;\n    readonly ready: boolean;\n    readonly writeScopeWarnings: string[];\n}',
+    declaration: 'export interface TeamTaskView {\n    readonly id: TeamTaskId;\n    readonly revision: number;\n    readonly subject: string;\n    readonly description: string;\n    readonly status: TeamTaskStatus;\n    readonly blockedBy: TeamTaskId[];\n    readonly writeScopes: string[];\n    readonly ownerName?: string;\n    readonly lostCause?: TeamTaskLostCause;\n    readonly goalRevision?: number;\n    readonly attempts?: TeamTaskAttemptView[];\n    readonly ownerStop?: TeamStopReason;\n    readonly edgeInstructions?: Record<string, string>;\n    readonly outputs: ArtifactContract[];\n    readonly artifacts?: TaskArtifact[];\n    readonly brief?: string;\n    readonly outputWarnings?: string[];\n    readonly ready: boolean;\n    readonly writeScopeWarnings: string[];\n}',
   },
   {
     name: 'TeamView',

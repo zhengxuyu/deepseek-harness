@@ -250,19 +250,19 @@ export class TeamService extends TypertRemoteService {
    */
   async updateTask(caller: Agent, request: UpdateTeamTaskRequest): Promise<TeamTaskView> {
     const membership = this.roster.membership(caller)
-    const { view, displaced } = await this.tasks.update(caller, membership, request)
+    const { view, displaced, brief } = await this.tasks.update(caller, membership, request)
     if (displaced !== undefined) await this.tellDisplacedOwner(caller, view, displaced)
     // The assignee starts from the recorded brief, delivered as durable mail
     // from the Lead; a claim already hands the brief back to the caller. The
     // send is not awaited: delivery to a running member waits for its next
     // step boundary, and the assignment itself is already committed.
-    if (request.action === 'reassign' && view.brief !== undefined && view.ownerName !== undefined && view.ownerName !== 'lead') {
+    if (request.action === 'reassign' && brief !== undefined && view.ownerName !== undefined && view.ownerName !== 'lead') {
       const target = view.ownerName
       const mail = async (text: string): Promise<void> => {
         await this.mailbox.send(membership.root, { target, content: [{ type: 'text', text }], signal: this.lifecycle.signal })
       }
       const assigned = `You were assigned ${view.id} by the Lead.`
-      void mail(`${assigned}\n\n${view.brief}`).catch(async (error: unknown) => {
+      void mail(`${assigned}\n\n${brief}`).catch(async (error: unknown) => {
         // A brief over the message limit still has to start the assignee, which then reads the task itself.
         if (!(error instanceof TeamError) || error.code !== 'TEAM_MESSAGE_TOO_LARGE') throw error
         await mail(`${assigned} Its brief is too large to mail; read the task with team_task_get.`)
