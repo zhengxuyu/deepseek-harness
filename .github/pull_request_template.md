@@ -1,4 +1,5 @@
 <!-- Title: say what the change does, in one plain sentence. Keep every section; write short lines, not paragraphs. -->
+<!-- Write in English only: the title and every section of this description. -->
 
 ## TL;DR
 
