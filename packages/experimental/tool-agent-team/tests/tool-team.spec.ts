@@ -192,11 +192,10 @@ describe('dsh-tool-team', () => {
     await vi.waitFor(() => { expect(ctx.agents.get(hanger)).toBeUndefined() }, { timeout: 5_000 })
   })
 
-  it('requires declared outputs, accepts blocker instructions, and hands the brief back on claim', async () => {
+  it('takes optional declared outputs, accepts blocker instructions, and hands the brief back on claim', async () => {
     const { ctx, lead } = await setup([])
-    const missing = await execute(ctx, lead, 'team_task_create', { subject: 'no outputs', description: 'd' })
-    expect(missing.isError).toBe(true)
-    expect(text(missing)).toContain('outputs')
+    const omitted = JSON.parse(text(await execute(ctx, lead, 'team_task_create', { subject: 'no outputs', description: 'd' }))) as { outputs: unknown[] }
+    expect(omitted.outputs).toEqual([])
     const source = JSON.parse(text(await execute(ctx, lead, 'team_task_create', {
       subject: 'source', description: 'd', outputs: [],
     }))) as { id: string; revision: number; outputs: unknown[] }

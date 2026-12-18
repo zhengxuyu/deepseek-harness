@@ -364,7 +364,7 @@
     },
     {
       "name": "team_task_create",
-      "description": "Create one unowned pending task on the shared Team task board. outputs is the definition of done: complete is refused until every non-optional output exists and passes its check.",
+      "description": "Create one unowned pending task on the shared Team task board. outputs, when given, is the definition of done: complete is refused until every non-optional output exists and passes its check.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -378,7 +378,7 @@
           },
           "outputs": {
             "type": "array",
-            "description": "Files this task must produce; empty for a task with no file deliverable.",
+            "description": "Files this task must produce; omit or leave empty for a task with no file deliverable.",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -454,8 +454,7 @@
         },
         "required": [
           "subject",
-          "description",
-          "outputs"
+          "description"
         ]
       }
     },

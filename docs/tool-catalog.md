@@ -2114,7 +2114,7 @@ Source: [`packages/experimental/tool-agent-team/src/index.ts`](../packages/exper
 
 ### `team_task_create`
 
-Create one unowned pending task on the shared Team task board. outputs is the definition of done: complete is refused until every non-optional output exists and passes its check.
+Create one unowned pending task on the shared Team task board. outputs, when given, is the definition of done: complete is refused until every non-optional output exists and passes its check.
 
 ```json
 {
@@ -2130,7 +2130,7 @@ Create one unowned pending task on the shared Team task board. outputs is the de
     },
     "outputs": {
       "type": "array",
-      "description": "Files this task must produce; empty for a task with no file deliverable.",
+      "description": "Files this task must produce; omit or leave empty for a task with no file deliverable.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -2206,8 +2206,7 @@ Create one unowned pending task on the shared Team task board. outputs is the de
   },
   "required": [
     "subject",
-    "description",
-    "outputs"
+    "description"
   ]
 }
 ```
