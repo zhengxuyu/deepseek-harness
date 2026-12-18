@@ -275,6 +275,17 @@ describe('agent-team-settlement', () => {
     expect(ctx.agentTeams.getTask(lead, untouched.id).status).toBe('pending')
   })
 
+  it('restarts a run whose declared outputs its lost predecessor also declared', async () => {
+    const { ctx, lead, begin } = await setup([textResponse('done')], { outputs: [{ path: 'out/result.json', kind: 'json' }] })
+    await begin(lead, 'the request')
+    const [earlier] = ctx.agentTeams.listTasks(lead)
+    // A later process begins the same run on the same Lead log.
+    await begin(lead, 'the request')
+    expect(ctx.agentTeams.getTask(lead, earlier!.id)).toMatchObject({ status: 'lost', lostCause: 'run-ended' })
+    const current = ctx.agentTeams.listTasks(lead).find(task => task.id !== earlier!.id)
+    expect(current).toMatchObject({ status: 'in_progress', outputs: [{ path: 'out/result.json', kind: 'json' }] })
+  })
+
   it('follows a delegated run to completion and lets its notice run the root again', async () => {
     const { ctx, lead, begin } = await setup([
       textResponse('child done'),

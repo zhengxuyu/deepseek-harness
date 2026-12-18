@@ -2707,6 +2707,22 @@ describe('Artifact contracts', () => {
       .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
   })
 
+  it('frees the outputs of a lost task until it is reopened', async () => {
+    const { ctx, lead } = await setup([])
+    const earlier = await ctx.agentTeams.beginTask(lead, {
+      subject: 'the request', description: 'an earlier run', outputs: [{ path: 'out/a.json', kind: 'json' }],
+    })
+    await ctx.agentTeams.markLost(lead, earlier.id, 'run-ended')
+    const later = await ctx.agentTeams.beginTask(lead, {
+      subject: 'the request', description: 'the run again', outputs: [{ path: 'out/a.json', kind: 'json' }],
+    })
+    expect(later).toMatchObject({ status: 'in_progress', outputs: [{ path: 'out/a.json', kind: 'json' }] })
+    const lost = ctx.agentTeams.getTask(lead, earlier.id)
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: earlier.id, expectedRevision: lost.revision, action: 'reopen' }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_OUTPUT_CONFLICT' })
+    expect(ctx.agentTeams.getTask(lead, earlier.id).status).toBe('lost')
+  })
+
   it('checks the declared outputs of begun work when the harness completes it', async () => {
     const dir = workspace()
     const { ctx, lead } = await setup([], {}, dir)
@@ -2975,6 +2991,32 @@ describe('Artifact contracts', () => {
     }
   })
 
+  it('does not hold a completion behind another task\'s copy that is still being written', async () => {
+    const dir = workspace()
+    const artifactRoot = join(workspace(), 'retained')
+    const { ctx, lead } = await setup([], { artifactRoot }, dir)
+    const first = await ctx.agentTeams.createTask(lead, { subject: 'first', description: 'first', outputs: [{ path: 'a.txt', kind: 'file' }] })
+    const second = await ctx.agentTeams.createTask(lead, { subject: 'second', description: 'second', outputs: [{ path: 'b.txt', kind: 'file' }] })
+    const firstClaim = await ctx.agentTeams.updateTask(lead, { taskId: first.id, expectedRevision: first.revision, action: 'claim' })
+    const secondClaim = await ctx.agentTeams.updateTask(lead, { taskId: second.id, expectedRevision: second.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'first')
+    writeFileSync(join(dir, 'b.txt'), 'second')
+    let secondDone: TeamTaskView | undefined
+    writes.hold = async () => {
+      writes.hold = undefined
+      // While the first copy is held, the second task completes and writes its own copy.
+      secondDone = await ctx.agentTeams.updateTask(lead, { taskId: second.id, expectedRevision: secondClaim.revision, action: 'complete' })
+    }
+    try {
+      const firstDone = await ctx.agentTeams.updateTask(lead, { taskId: first.id, expectedRevision: firstClaim.revision, action: 'complete' })
+      expect(secondDone).toMatchObject({ status: 'completed', artifacts: [{ path: 'b.txt', version: 1 }] })
+      expect(readFileSync(join(artifactRoot, `lead/${second.id}/${secondDone!.revision}/b.txt`), 'utf8')).toBe('second')
+      expect(readFileSync(join(artifactRoot, `lead/${first.id}/${firstDone.revision}/a.txt`), 'utf8')).toBe('first')
+    } finally {
+      writes.hold = undefined
+    }
+  })
+
   it('keeps a completion when its retained copy cannot be written', async () => {
     const dir = workspace()
     const blocked = join(workspace(), 'blocked')
@@ -3000,10 +3042,10 @@ describe('Artifact contracts', () => {
     writeFileSync(join(dir, 'report.txt'), 'first')
     // A release and a claim committed while the early inspection reads the files change the revision the transaction sees.
     const fs = ctx.get('fs')!
-    const readBytes = fs.readBytes.bind(fs)
+    const readByteRange = fs.readByteRange.bind(fs)
     let edited = false
-    const reads = vi.spyOn(fs, 'readBytes').mockImplementation(async (...args) => {
-      const bytes = await readBytes(...args)
+    const reads = vi.spyOn(fs, 'readByteRange').mockImplementation(async (...args) => {
+      const bytes = await readByteRange(...args)
       if (!edited) {
         edited = true
         writeFileSync(join(dir, 'report.txt'), 'later')
@@ -3015,6 +3057,105 @@ describe('Artifact contracts', () => {
     const done = await ctx.agentTeams.markCompleted(lead, begun.id, lead.id)
     expect(done).toMatchObject({ status: 'completed', revision: begun.revision + 3, artifacts: [{ sha256: sha('later') }] })
     expect(reads).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads the outputs again when a file changed after the early inspection at the same revision', async () => {
+    const dir = workspace()
+    const artifactRoot = join(workspace(), 'retained')
+    const { ctx, lead } = await setup([], { artifactRoot }, dir)
+    const begun = await ctx.agentTeams.beginTask(lead, {
+      subject: 'the request', description: 'what the run was asked', outputs: [{ path: 'report.txt', kind: 'file' }],
+    })
+    writeFileSync(join(dir, 'report.txt'), 'first')
+    const fs = ctx.get('fs')!
+    const readByteRange = fs.readByteRange.bind(fs)
+    let changed = false
+    const reads = vi.spyOn(fs, 'readByteRange').mockImplementation(async (...args) => {
+      const bytes = await readByteRange(...args)
+      if (!changed) {
+        changed = true
+        // A teammate rewrites the file after it was read, before the transaction settles the completion.
+        writeFileSync(join(dir, 'report.txt'), 'rewritten')
+      }
+      return bytes
+    })
+    const done = await ctx.agentTeams.markCompleted(lead, begun.id, lead.id)
+    expect(done).toMatchObject({ status: 'completed', artifacts: [{ bytes: 9, sha256: sha('rewritten') }] })
+    expect(reads).toHaveBeenCalledTimes(2)
+    expect(readFileSync(join(artifactRoot, `lead/${begun.id}/${done.revision}/report.txt`), 'utf8')).toBe('rewritten')
+  })
+
+  it('reads no output for a caller who may not complete the task', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup(['hang', 'hang'], {}, dir)
+    const alpha = await waitRunning(ctx, (await spawn(ctx, lead, 'alpha')).member.id)
+    const beta = await waitRunning(ctx, (await spawn(ctx, lead, 'beta')).member.id)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'deliver', description: 'deliver', outputs: [{ path: 'a.txt', kind: 'file' }] })
+    const claimed = await ctx.agentTeams.updateTask(alpha, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'hello')
+    const fs = ctx.get('fs')!
+    const stats = vi.spyOn(fs, 'stat')
+    const reads = vi.spyOn(fs, 'readByteRange')
+    await expect(ctx.agentTeams.updateTask(beta, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_UNAUTHORIZED' })
+    expect(stats).not.toHaveBeenCalled()
+    expect(reads).not.toHaveBeenCalled()
+  })
+
+  it('warns about an optional output that cannot be read, and refuses a required one', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], {}, dir)
+    const task = await ctx.agentTeams.createTask(lead, {
+      subject: 'deliver', description: 'deliver', outputs: [{ path: 'a.txt', kind: 'file' }, { path: 'extra.txt', kind: 'file', optional: true }],
+    })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    writeFileSync(join(dir, 'a.txt'), 'a')
+    writeFileSync(join(dir, 'extra.txt'), 'extra')
+    const fs = ctx.get('fs')!
+    const readByteRange = fs.readByteRange.bind(fs)
+    let failing = 'extra.txt'
+    vi.spyOn(fs, 'readByteRange').mockImplementation(async (target, range, signal) => {
+      // The file disappears between stat and the read.
+      if (JSON.stringify(target).includes(failing)) throw new Error('gone')
+      return await readByteRange(target, range, signal)
+    })
+    const done = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+    expect(done).toMatchObject({
+      status: 'completed', artifacts: [{ path: 'a.txt' }], outputWarnings: ['extra.txt: could not be read (gone) (optional, so not recorded)'],
+    })
+    const other = await ctx.agentTeams.createTask(lead, { subject: 'again', description: 'again', outputs: [{ path: 'b.txt', kind: 'file' }] })
+    const otherClaim = await ctx.agentTeams.updateTask(lead, { taskId: other.id, expectedRevision: other.revision, action: 'claim' })
+    writeFileSync(join(dir, 'b.txt'), 'b')
+    failing = 'b.txt'
+    const refused = await ctx.agentTeams.updateTask(lead, { taskId: other.id, expectedRevision: otherClaim.revision, action: 'complete' })
+      .catch((error: unknown) => error)
+    expect(refused).toMatchObject({ code: 'TEAM_TASK_OUTPUT_MISSING' })
+    expect((refused as Error).message).toContain('b.txt: could not be read (gone)')
+  })
+
+  it('hashes an output larger than one read window, and refuses one that grows past the limit', async () => {
+    const dir = workspace()
+    const { ctx, lead } = await setup([], { maxOutputBytes: 3 << 20 }, dir)
+    const big = Buffer.alloc((2 << 20) + 123, 7)
+    writeFileSync(join(dir, 'big.bin'), big)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'deliver', description: 'deliver', outputs: [{ path: 'big.bin', kind: 'file' }] })
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    const done = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action: 'complete' })
+    expect(done.artifacts).toEqual([{ path: 'big.bin', bytes: big.length, sha256: createHash('sha256').update(big).digest('hex'), version: 1 }])
+    // stat reports a size within the limit, but the file grows past it while it is read.
+    const grows = await ctx.agentTeams.createTask(lead, { subject: 'grow', description: 'grow', outputs: [{ path: 'grow.bin', kind: 'file' }] })
+    const growing = await ctx.agentTeams.updateTask(lead, { taskId: grows.id, expectedRevision: grows.revision, action: 'claim' })
+    writeFileSync(join(dir, 'grow.bin'), 'x')
+    const fs = ctx.get('fs')!
+    const readByteRange = fs.readByteRange.bind(fs)
+    vi.spyOn(fs, 'readByteRange').mockImplementation(async (target, range, signal) => {
+      if (range.offset === 0) writeFileSync(join(dir, 'grow.bin'), Buffer.alloc((3 << 20) + 1, 1))
+      return await readByteRange(target, range, signal)
+    })
+    const refused = await ctx.agentTeams.updateTask(lead, { taskId: grows.id, expectedRevision: growing.revision, action: 'complete' })
+      .catch((error: unknown) => error)
+    expect(refused).toMatchObject({ code: 'TEAM_TASK_OUTPUT_MISSING' })
+    expect((refused as Error).message).toContain('over the 3145728-byte limit')
   })
 
   it('scans Python imports for workspace modules, tolerating malformed import lines', () => {

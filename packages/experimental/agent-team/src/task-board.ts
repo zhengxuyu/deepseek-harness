@@ -8,13 +8,13 @@ import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { TeamMembership } from './roster.ts'
 import { taskBrief } from './brief.ts'
 import { errorMessage, TeamError } from './error.ts'
-import { inspectOutputs, settleOutputs } from './settle.ts'
+import { inspectionCurrent, inspectOutputs, settleOutputs } from './settle.ts'
 import type { OutputInspection, OutputSettlement } from './settle.ts'
 import type { TeamJournal } from './journal.ts'
 import type { TeamState } from './projection.ts'
 import { resolveActiveMember } from './roster.ts'
 import { assertTaskGraphCandidate, TeamTaskGraphError } from './task-graph.ts'
-import { isOutstanding, taskOpen, taskStarted, taskUncollected } from './task-status.ts'
+import { isOutstanding, taskHoldsOutputs, taskOpen, taskStarted } from './task-status.ts'
 import type { TeamTaskGraphViolation } from './task-graph.ts'
 import { TeamId, TeamTaskId } from './types.ts'
 import type {
@@ -186,12 +186,12 @@ interface HeldSettlement extends OutputSettlement {
 }
 
 /** The settlement of a task that declares no outputs: nothing to record, copy, or wait for. */
-const NOTHING_TO_RETAIN: HeldSettlement = { artifacts: [], warnings: [], retain: async () => {}, release: () => {} }
+const NOTHING_TO_RETAIN: HeldSettlement = { artifacts: [], warnings: [], retained: [], retain: async () => {}, release: () => {} }
 
 /** Owns Team task limits, authorization, transitions, and derived views. */
 export class TeamTaskBoard {
-  /** Per Lead, the copies under the artifact root that committed completions are still writing. */
-  private readonly retaining = new Map<SessionId, Promise<void>>()
+  /** Per Lead, the copies under the artifact root that committed completions are still writing, by retained path. */
+  private readonly retaining = new Map<SessionId, Map<string, Promise<void>>>()
 
   /**
    * @param journal - authoritative Lead-log transaction owner.
@@ -379,7 +379,10 @@ export class TeamTaskBoard {
     // Reading and hashing declared outputs stays outside the Lead transaction,
     // which every Team operation queues behind; the transaction reuses the
     // inspection while the task is still at the revision it was made for.
-    const early = request.action === 'complete' ? await this.inspectEarly(root, request.taskId, request.expectedRevision) : NOT_INSPECTED
+    // Only a caller who may complete the task has its outputs read.
+    const early = request.action === 'complete' && this.mayComplete(caller, membership, request.taskId)
+      ? await this.inspectEarly(root, request.taskId, request.expectedRevision)
+      : NOT_INSPECTED
     let settlement: HeldSettlement | undefined
     const committing = this.journal.transact(root.id, async (): Promise<TeamTaskUpdate> => {
       const state = this.journal.state(root)
@@ -533,6 +536,12 @@ export class TeamTaskBoard {
     }
   }
 
+  /** Whether the caller is the Team Lead or the task's current owner, as the transaction will check again. */
+  private mayComplete(caller: Agent, membership: TeamMembership, id: TeamTaskId): boolean {
+    if (membership.role === 'lead') return true
+    return this.journal.state(membership.root).tasks.find(task => task.id === id)?.ownerId === caller.id
+  }
+
   /**
    * Inspect the declared outputs of an in-progress task outside the Lead
    * transaction. Nothing is read for a task that is gone, not in progress,
@@ -555,42 +564,55 @@ export class TeamTaskBoard {
       outputs,
       cwd: root.session.header.cwd,
       maxOutputBytes: this.host.maxOutputBytes,
+      keepBytes: this.host.artifactRoot !== undefined,
     })
   }
 
   /**
    * Check every declared output and return the artifacts to record. Runs in
-   * the Lead transaction; the early inspection is reused when the task is
-   * still at its revision, and the files are read again otherwise.
+   * the Lead transaction. The early inspection is reused while the task is
+   * still at its revision and every declared file still has the freshness
+   * token it had when it was read; otherwise the files are read again here.
    */
   private async settle(root: Agent, state: TeamState, task: TeamTaskSnapshot, early: EarlyInspection): Promise<HeldSettlement> {
     if (task.outputs === undefined || task.outputs.length === 0) return NOTHING_TO_RETAIN
-    const inspection = early.revision === task.revision ? early.inspection : await this.inspect(root, task.outputs)
-    // A completion committed just before this one may still be writing the copy
-    // `previousVersion` would name; settling waits for it rather than omit it.
-    await this.retaining.get(root.id)
+    const fs = this.host.fs()
+    const reusable = early.revision === task.revision && early.inspection !== undefined && fs !== undefined
+      && await inspectionCurrent({ fs, cwd: root.session.header.cwd }, early.inspection)
+    const inspection = reusable ? early.inspection : await this.inspect(root, task.outputs)
     const settlement = await settleOutputs({
       task,
       inspection: inspection ?? uncheckable(),
       teamId: TeamId(root.id),
       completed: state.tasks.filter(candidate => candidate.status === 'completed' && candidate.id !== task.id),
       artifactRoot: this.host.artifactRoot,
+      // A completion committed just before this one may still be writing the
+      // copy `previousVersion` would name; settling waits for that copy alone
+      // rather than omit it, and for no other.
+      retained: async path => await this.retaining.get(root.id)?.get(path),
     })
-    return { ...settlement, release: this.holdRetention(root.id) }
+    return { ...settlement, release: this.holdRetention(root.id, settlement.retained) }
   }
 
   /**
-   * Mark a copy under the artifact root as in progress for one Lead until the
-   * returned release runs, which the caller does once the copy is written or
-   * the completion was not committed. Settlements run in the Lead transaction
-   * and each waits for the hold before taking its own, so a Lead holds at most
-   * one at a time.
+   * Mark copies under the artifact root as in progress for one Lead until the
+   * returned release runs, which the caller does once the copies are written
+   * or the completion was not committed. A later settlement waits only when
+   * it names one of these paths.
    */
-  private holdRetention(rootId: SessionId): () => void {
+  private holdRetention(rootId: SessionId, paths: readonly string[]): () => void {
+    if (paths.length === 0) return () => {}
     let release!: () => void
     const written = new Promise<void>((resolve) => { release = resolve })
-    this.retaining.set(rootId, written.then(() => { this.retaining.delete(rootId) }))
-    return release
+    const held = this.retaining.get(rootId) ?? new Map<string, Promise<void>>()
+    this.retaining.set(rootId, held)
+    for (const path of paths) held.set(path, written)
+    // A retained path names one task revision, so no other settlement holds it.
+    return () => {
+      for (const path of paths) held.delete(path)
+      if (held.size === 0) this.retaining.delete(rootId)
+      release()
+    }
   }
 
   /** Copy a committed completion's outputs under the artifact root; the completion stands when the copy fails. */
@@ -657,15 +679,17 @@ export class TeamTaskBoard {
 
   /**
    * Refuse an output path another task may still produce: two live nodes
-   * cannot claim one file. Paths are compared case-insensitively, since on a
+   * cannot claim one file. A `lost` task produces nothing until it is
+   * reopened, so a run restarted after its predecessor was lost can declare
+   * the same paths. Paths are compared case-insensitively, since on a
    * case-insensitive filesystem `Out.json` and `out.json` are one file.
    */
   private assertOutputsFree(state: TeamState, task: TeamTaskSnapshot): void {
-    if (task.outputs === undefined || !taskUncollected(task.status)) return
+    if (task.outputs === undefined || !taskHoldsOutputs(task.status)) return
     for (const contract of task.outputs) {
       const key = outputKey(contract.path)
       const other = state.tasks.find(candidate =>
-        candidate.id !== task.id && taskUncollected(candidate.status)
+        candidate.id !== task.id && taskHoldsOutputs(candidate.status)
         && (candidate.outputs ?? []).some(item => outputKey(item.path) === key))
       if (other !== undefined) {
         throw new TeamError(`output ${JSON.stringify(contract.path)} is already declared by live task "${other.id}"`, 'TEAM_TASK_OUTPUT_CONFLICT')

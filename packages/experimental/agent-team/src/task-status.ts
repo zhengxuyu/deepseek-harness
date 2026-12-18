@@ -44,6 +44,18 @@ export function taskUncollected(status: TeamTaskStatus): boolean {
 }
 
 /**
+ * Whether a task in this status holds its declared output paths, so no other
+ * task may declare them: a task that may still be worked on. A `lost` task
+ * holds none; reopening it takes them back, and is refused while another task
+ * holds one.
+ * @param status - task status to classify.
+ * @returns true for `pending` and `in_progress`.
+ */
+export function taskHoldsOutputs(status: TeamTaskStatus): boolean {
+  return status === 'pending' || status === 'in_progress'
+}
+
+/**
  * Narrow a snapshot to the outstanding variant, which always carries its owner.
  * @param task - task snapshot to test.
  * @returns whether the task is in progress.
