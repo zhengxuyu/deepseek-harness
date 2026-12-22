@@ -1,8 +1,9 @@
 /**
  * @deepseek-ai/dsh-experimental-turn-continuation — continues a turn that is
  * about to end with nothing to act on. When the turn's last assistant message
- * carries no tool call and no text (an empty or reasoning-only reply), or was
- * cut off at the output limit, the plugin steers a logged notice back to the
+ * carries no tool call and no text (an empty or reasoning-only reply), was cut
+ * off at the output limit, or held a tool call the serving engine could not
+ * read as JSON (so it never ran), the plugin steers a logged notice back to the
  * model instead of letting the turn close, at most `maxContinuations` times per
  * turn. The same holds for an earlier message of the turn that was cut off and
  * never answered: the loop asks this plugin only when no other message is
@@ -32,8 +33,8 @@ import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 /** Stable Cordis plugin name. */
 export const name = 'turn-continuation'
 
-/** Why a turn was continued: it produced nothing, or it was cut off. */
-export type TurnContinuationReason = 'empty' | 'max-tokens'
+/** Why a turn was continued: it produced nothing, it was cut off, or its tool call could not be read. */
+export type TurnContinuationReason = 'empty' | 'max-tokens' | 'malformed-tool-call'
 
 /** Source of every continuation notice: the reason and which attempt of the turn's bound this is. */
 export interface TurnContinuationSource {
@@ -62,11 +63,18 @@ export interface Config {
   readonly maxContinuations: number
   /** Whether a message cut off at the output limit is continued too, not only an empty one. */
   readonly onMaxTokens: boolean
+  /**
+   * Whether a message whose tool call could not be read as JSON is continued
+   * too. Defaults to false, so a deployment that does not set it keeps the
+   * behaviour it had before this case existed.
+   */
+  readonly onMalformedToolCall?: boolean
 }
 
 export const Config: z<Config> = z.object({
   maxContinuations: z.number().step(1).min(1).required(),
   onMaxTokens: z.boolean().required(),
+  onMalformedToolCall: z.boolean().default(false),
 })
 
 /** Notice sent when the last message had no tool call and no text. */
@@ -90,8 +98,53 @@ export const EARLIER_CUT_OFF_NOTICE =
   + 'if it was calling a tool, that call did not run. If what it was doing is still needed and has not been done since, '
   + 'do it now in fewer words: call the tool, or reply with your answer. Otherwise reply with your answer.'
 
+/**
+ * Notice sent when the turn's last message held a tool call that could not be
+ * read as JSON. The serving engine parses the block the chat template emits; a
+ * reply whose arguments carry unescaped backslashes, newlines or quotes — code
+ * and LaTeX are the usual sources — fails that parse, and the engine then
+ * returns the block as ordinary text with no tool call attached. The call never
+ * ran, so the model is told what it broke rather than left believing it acted.
+ */
+export const MALFORMED_TOOL_CALL_NOTICE =
+  'Your previous message contained a tool call that could not be read as JSON, so it did not run and nothing happened: '
+
+/** How to send the call again, appended to `MALFORMED_TOOL_CALL_NOTICE` after the parser's complaint. */
+export const MALFORMED_TOOL_CALL_ADVICE =
+  ' Every argument is a JSON string: write each backslash as \\\\, each newline as \\n and each double quote as \\". '
+  + 'Send the call again with valid JSON; if its payload is long, split it into smaller calls.'
+
+/** Opening and closing markers of the tool-call block an OpenAI-compatible chat template emits. */
+const TOOL_CALL_OPEN = '<tool_call>'
+const TOOL_CALL_CLOSE = '</tool_call>'
+
+/**
+ * The parser's complaint about a tool-call block in `text` that is not valid
+ * JSON, or undefined when the text holds no block or the block parses. A block
+ * that parses but arrived as text is left alone on purpose: the model wrote it
+ * correctly, so either it was quoting the syntax in prose or the engine and the
+ * chat template disagree, and neither is the model's to fix.
+ * @param text - the text of one block of the assistant message.
+ */
+function malformedToolCall(text: string): string | undefined {
+  const open = text.lastIndexOf(TOOL_CALL_OPEN)
+  if (open < 0) return undefined
+  const body = text.slice(open + TOOL_CALL_OPEN.length)
+  const close = body.indexOf(TOOL_CALL_CLOSE)
+  if (close < 0) return `it was never closed with ${TOOL_CALL_CLOSE}`
+  try {
+    JSON.parse(body.slice(0, close).trim())
+    return undefined
+  } catch (error: unknown) {
+    return error instanceof Error ? error.message : String(error)
+  }
+}
+
 /** What the turn's last assistant message amounts to. */
-type LastMessage = { readonly reason: TurnContinuationReason } | { readonly reason: 'actionable' } | undefined
+type LastMessage =
+  | { readonly reason: TurnContinuationReason; readonly detail?: string }
+  | { readonly reason: 'actionable' }
+  | undefined
 
 /**
  * Classify the turn's last assistant message from the durable log. The stop
@@ -110,6 +163,13 @@ function classifyLastMessage(session: Session, turn: number): LastMessage {
     const { message, stream } = event.data
     if (stream.some(entry => entry.type === 'chunk' && entry.chunk.type === 'finish' && entry.chunk.reason.kind === 'max-tokens')) {
       return { reason: 'max-tokens' }
+    }
+    if (!message.content.some(block => block.type === 'tool-call')) {
+      for (const block of message.content) {
+        if (block.type !== 'text') continue
+        const detail = malformedToolCall(block.text)
+        if (detail !== undefined) return { reason: 'malformed-tool-call', detail }
+      }
     }
     const actionable = message.content.some(block =>
       block.type === 'tool-call' || (block.type === 'text' && block.text.trim() !== ''))
@@ -168,6 +228,11 @@ export function apply(ctx: Context, config: Config): void {
       reason = 'max-tokens'
       text = EARLIER_CUT_OFF_NOTICE
       after = 'an earlier message hit the output limit'
+    } else if (last.reason === 'malformed-tool-call') {
+      if (!config.onMalformedToolCall) return
+      reason = 'malformed-tool-call'
+      text = MALFORMED_TOOL_CALL_NOTICE + (last.detail ?? '') + MALFORMED_TOOL_CALL_ADVICE
+      after = 'a tool call that could not be read'
     } else if (last.reason === 'empty') {
       reason = 'empty'
       text = EMPTY_TURN_NOTICE
