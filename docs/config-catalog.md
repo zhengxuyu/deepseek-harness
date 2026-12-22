@@ -1136,10 +1136,16 @@ export interface Config {
   readonly maxContinuations: number
   /** Whether a message cut off at the output limit is continued too, not only an empty one. */
   readonly onMaxTokens: boolean
+  /**
+   * Whether a message whose tool call could not be read as JSON is continued
+   * too. Defaults to false, so a deployment that does not set it keeps the
+   * behaviour it had before this case existed.
+   */
+  readonly onMalformedToolCall?: boolean
 }
 ```
 
-Source: [`packages/experimental/turn-continuation/src/index.ts:60`](../packages/experimental/turn-continuation/src/index.ts)
+Source: [`packages/experimental/turn-continuation/src/index.ts:61`](../packages/experimental/turn-continuation/src/index.ts)
 
 <a id="deepseek-aidsh-file-reference-local"></a>
 

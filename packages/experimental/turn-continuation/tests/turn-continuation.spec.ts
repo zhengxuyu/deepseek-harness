@@ -12,7 +12,7 @@ import { SessionId, type SessionEvent, type TurnEndReason } from '@deepseek-ai/d
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tools'
 import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as TurnContinuation from '../src/index.ts'
-import { Config, EARLIER_CUT_OFF_NOTICE, EMPTY_TURN_NOTICE, MAX_TOKENS_NOTICE } from '../src/index.ts'
+import { Config, EARLIER_CUT_OFF_NOTICE, EMPTY_TURN_NOTICE, MALFORMED_TOOL_CALL_ADVICE, MALFORMED_TOOL_CALL_NOTICE, MAX_TOKENS_NOTICE } from '../src/index.ts'
 
 /** A reply whose only block is reasoning: nothing to act on and nothing to print. */
 function reasoningOnly(text: string): StreamChunk[] {
@@ -20,6 +20,22 @@ function reasoningOnly(text: string): StreamChunk[] {
     { type: 'block-start', index: 0, blockType: 'reasoning' },
     { type: 'reasoning-delta', index: 0, text },
     { type: 'block-end', index: 0, block: { type: 'reasoning', text } },
+    { type: 'usage', usage: { inputTokens: 10, outputTokens: text.length } },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ]
+}
+
+/**
+ * A reply the serving engine returned as plain text because its tool-call block
+ * failed the engine's JSON parse: the block reaches the harness as text and no
+ * tool call is attached.
+ */
+function droppedToolCall(payload: string): StreamChunk[] {
+  const text = `Let me test that.\n\n<tool_call>\n${payload}\n</tool_call>`
+  return [
+    { type: 'block-start', index: 0, blockType: 'text' },
+    { type: 'text-delta', index: 0, text },
+    { type: 'block-end', index: 0, block: { type: 'text', text } },
     { type: 'usage', usage: { inputTokens: 10, outputTokens: text.length } },
     { type: 'finish', reason: { kind: 'stop' } },
   ]
@@ -62,7 +78,8 @@ describe('turn-continuation', () => {
   it('requires both bounds', () => {
     expect(() => new Config({} as never)).toThrow()
     expect(() => new Config({ maxContinuations: 0, onMaxTokens: true })).toThrow()
-    expect(new Config({ maxContinuations: 2, onMaxTokens: false })).toEqual({ maxContinuations: 2, onMaxTokens: false })
+    expect(new Config({ maxContinuations: 2, onMaxTokens: false }))
+      .toEqual({ maxContinuations: 2, onMaxTokens: false, onMalformedToolCall: false })
   })
 
   it('continues a reasoning-only turn with a logged notice until the model acts', async () => {
@@ -167,6 +184,55 @@ describe('turn-continuation', () => {
 
   it('leaves a turn that answered or called a tool alone', async () => {
     const { adapter, agent, run } = await harness([textResponse('answer')], { maxContinuations: 3, onMaxTokens: true })
+    await run('go')
+    expect(adapter.requests).toHaveLength(1)
+    expect(notices(agent)).toEqual([])
+  })
+
+  it('asks again for a tool call the engine could not read, only when opted in', async () => {
+    // Arguments holding an unescaped backslash: the engine's strict parse fails, so the call never ran.
+    const broken = String.raw`{"name": "probe", "arguments": {"note": "\Delta"}}`
+    const opted = await harness([droppedToolCall(broken), toolCallResponse('c1', 'probe', {}), textResponse('done')],
+      { maxContinuations: 2, onMaxTokens: false, onMalformedToolCall: true })
+    await opted.run('go')
+    expect(opted.adapter.requests).toHaveLength(3)
+    const [notice] = notices(opted.agent)
+    expect(notice?.text).toContain(MALFORMED_TOOL_CALL_NOTICE)
+    expect(notice?.text).toContain(MALFORMED_TOOL_CALL_ADVICE)
+    // The parser's own complaint is quoted, so the model is told what to fix.
+    expect(notice?.text).toMatch(/escape/i)
+    expect(notice?.source).toMatchObject({ kind: 'turn-continuation', reason: 'malformed-tool-call', attempt: 1 })
+    expect(opted.reasons).toEqual([{ kind: 'completed' }])
+
+    const declined = await harness([droppedToolCall(broken), textResponse('unused')],
+      { maxContinuations: 2, onMaxTokens: false })
+    await declined.run('go')
+    expect(declined.adapter.requests).toHaveLength(1)
+    expect(notices(declined.agent)).toEqual([])
+  })
+
+  it('asks again for a tool-call block that was never closed', async () => {
+    const { adapter, agent, run } = await harness([
+      [
+        { type: 'block-start', index: 0, blockType: 'text' },
+        { type: 'text-delta', index: 0, text: '<tool_call>\n{"name": "probe"' },
+        { type: 'block-end', index: 0, block: { type: 'text', text: '<tool_call>\n{"name": "probe"' } },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ],
+      textResponse('done'),
+    ], { maxContinuations: 1, onMaxTokens: false, onMalformedToolCall: true })
+    await run('go')
+    expect(adapter.requests).toHaveLength(2)
+    expect(notices(agent)[0]?.text).toContain('never closed')
+  })
+
+  it('leaves a well-formed tool-call block in text alone', async () => {
+    // Valid JSON that arrived as text is the model quoting the syntax, or an engine and template that
+    // disagree: neither is the model's to fix, so nudging it would only waste a call.
+    const { adapter, agent, run } = await harness([
+      droppedToolCall(String.raw`{"name": "probe", "arguments": {}}`),
+      textResponse('unused'),
+    ], { maxContinuations: 1, onMaxTokens: false, onMalformedToolCall: true })
     await run('go')
     expect(adapter.requests).toHaveLength(1)
     expect(notices(agent)).toEqual([])
